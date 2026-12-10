@@ -1,7 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { api, useResource } from "./api";
-import type { ConfirmedShift, ConfirmedTable, OriginalWeek, Shift, User, Week, WeeklyHours } from "./types";
+import type { ConfirmedShift, ConfirmedTable, OriginalWeek, Shift, Slip, User, Week, WeeklyHours } from "./types";
+import {
+  SlipCreate,
+  SlipDialog,
+  SlipList,
+  applyDraft,
+  draftSlip,
+  emptyDraft,
+  nextId,
+  pendingOf,
+  putDraft,
+  removeDraft,
+  reverseDraft,
+  slipDraft,
+  staleDraft,
+} from "./Slips";
+import type { ShiftDraft } from "./Slips";
 import {
   addDays,
   days,
@@ -42,10 +58,10 @@ function onWeek(table: ConfirmedTable, week: string): OriginalWeek {
 function toConfirmed({ staff_id, day, start, end, role }: Shift) {
   return { staff_id, weekday: weekdayOf(day), start, end, role };
 }
-type Draft = Pick<Shift, "day" | "start" | "end">;
+type Slot = Pick<Shift, "day" | "start" | "end">;
 type Editing = {
   editLabel?: string;
-  onAdd?: (draft: Draft) => void;
+  onAdd?: (slot: Slot) => void;
   onEdit?: (shift: Shift) => void;
   onResize?: (event: ReactPointerEvent<HTMLSpanElement>, shift: Shift, edge: "start" | "end") => void;
   onMove?: (event: ReactPointerEvent<HTMLButtonElement>, shift: Shift) => void;
@@ -83,31 +99,38 @@ function layout(entries: Shift[]) {
   return { entries: result, lanes };
 }
 const roleName = (shift: Shift) => (shift.role === "desk" ? "데스크" : "대기");
-const fields = ({ staff_id, day, start, end, role }: Shift) => ({ staff_id, day, start, end, role });
 const NONE = new Set<number>();
+// 주간표 초안. 앱 안에서 다른 탭에 다녀와도 남도록 화면 밖에 둔다(같은 계정일 때만 되살린다).
+let kept: { user: number; week: string; draft: ShiftDraft } | undefined;
 export default function Schedule({ user }: { user: User }) {
-  const [week, setWeek] = useState(monday());
+  const admin = user.role === "admin";
+  const restored = admin && kept?.user === user.id ? kept : undefined;
+  const [week, setWeek] = useState(restored?.week ?? monday());
+  const [draft, setDraft] = useState<ShiftDraft>(restored?.draft ?? emptyDraft);
   const data = useResource<Week>(`/schedule?week=${week}`);
+  const slips = useResource<Slip[]>(`/shift-slips?week=${week}`);
   const table = useResource<ConfirmedTable>("/schedule/original");
   const original = { ...table, data: table.data && onWeek(table.data, week) };
   const hours = useResource<{ overrides: WeeklyHours[] }>("/schedule/hours");
   const [clock, setClock] = useState(koreaParts());
   const [picked, setPicked] = useState<number[]>([]); // 강조할 근무자(비어 있으면 모두)
-  const [editor, setEditor] = useState<{ shift?: Shift; draft?: Draft } | null>(null);
+  const [editor, setEditor] = useState<{ shift?: Shift; slot?: Slot } | null>(null);
   const [adjust, setAdjust] = useState<{ id: number; day: string; start: number; end: number } | null>(null);
   const dragged = useRef(false); // 블록을 끌어 옮긴 직후의 클릭(수정 창·근무 추가)을 막는다
   const [copying, setCopying] = useState(false);
-  const [confirmedEditor, setConfirmedEditor] = useState<{ shift?: Shift; draft?: Draft } | null>(null);
+  const [confirmedEditor, setConfirmedEditor] = useState<{ shift?: Shift; slot?: Slot } | null>(null);
   const [view, setView] = useState<"week" | "confirmed">("week");
   const [day, setDay] = useState(todayIndex);
+  const [creating, setCreating] = useState(false);
+  const [opened, setOpened] = useState<number | null>(null); // 전표 창에 띄운 전표 id
   const mobile = useMobile();
-  const admin = user.role === "admin";
   const notice = useNotice();
   useEffect(() => {
     const refresh = () => {
       if (!document.hidden) {
         setClock(koreaParts());
         void data.refresh();
+        void slips.refresh();
         void table.refresh();
         void hours.refresh();
       }
@@ -118,7 +141,7 @@ export default function Schedule({ user }: { user: User }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [data.refresh, table.refresh, hours.refresh]);
+  }, [data.refresh, slips.refresh, table.refresh, hours.refresh]);
   const dates = days.map((_, index) => addDays(week, index));
   const savedOriginal = async () => { await Promise.all([table.refresh(), hours.refresh()]); };
   const canSaveFirst = !!data.data?.shifts.length && !data.error && !original.error;
@@ -128,20 +151,63 @@ export default function Schedule({ user }: { user: User }) {
     await savedOriginal();
     notice("확정된 근무 시간표를 저장했어요.");
   }
-  // 되돌리기: 끌기·수정 전의 근무 값으로 다시 저장한다.
-  const restore = (shift: Shift) => async () => {
-    await api(`/shifts/${shift.id}`, "PUT", fields(shift));
-    await data.refresh();
-  };
-  const visibleShifts = data.data?.shifts.map((shift) => shift.id === adjust?.id ? { ...shift, day: adjust.day, start: adjust.start, end: adjust.end } : shift) ?? [];
+  // 주간표 편집은 바로 저장하지 않고 초안(draft)에 쌓는다. 화면에는 서버 근무(base)에 초안을 얹어 그린다.
+  const base = data.data?.shifts ?? [];
+  const display = applyDraft(base, draft);
+  const count = draftSlip(draft).lines.length;
+  const { pending, ghosts } = pendingOf(slips.data ?? [], draft.slip?.id);
+  const stale = staleDraft(draft, base, pending);
+  const drafted = new Set([...Object.values(draft.touched).flatMap(({ after }) => (after ? [after.id] : [])), ...draft.added.map((shift) => shift.id)]);
+  useEffect(() => {
+    kept = admin && (count || draft.slip) ? { user: user.id, week, draft } : undefined;
+  }, [admin, user.id, week, draft, count]);
+  useEffect(() => {
+    if (!count) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [count]);
+  // 고치던 전표를 누군가 확정하거나 지우면 고치기를 끝낸다.
+  useEffect(() => {
+    if (draft.slip && slips.data && !slips.data.some((slip) => slip.id === draft.slip!.id && slip.status === "requested")) {
+      setDraft(emptyDraft);
+      notice("고치던 전표가 확정되거나 삭제되어 고치기를 끝냈어요.");
+    }
+  }, [slips.data, draft.slip, notice]);
+  const discard = (question: string) => !count || confirm(`만들던 초안 ${count}건이 사라져요. ${question}`);
+  function moveWeek(next: string) {
+    if (next === week) return true;
+    if (!discard("다른 주로 갈까요?")) return false;
+    setDraft(emptyDraft);
+    setWeek(next);
+    return true;
+  }
+  function revert() {
+    if (count && !confirm(`초안 ${count}건을 모두 되돌릴까요?`)) return;
+    setDraft(emptyDraft);
+  }
+  // 전표를 초안으로 불러온다(고치기·되돌리는 전표). 그 날짜가 보이도록 이번 주 보기로 돌아간다.
+  function loadDraft(next: ShiftDraft | null, day: string, failure: string) {
+    if (!next) return notice(failure);
+    setDraft(next);
+    setView("week");
+    setDay(Math.max(0, dates.indexOf(day)));
+    setOpened(null);
+  }
+  const editSlip = (slip: Slip) => discard("이 전표를 고칠까요?") &&
+    loadDraft(slipDraft(slip), slip.day, "전표의 근무가 지워져서 고칠 수 없어요. 삭제 후 다시 만들어 주세요.");
+  const reverseSlip = (slip: Slip) => discard("되돌리는 전표를 만들까요?") &&
+    loadDraft(reverseDraft(slip, base), slip.day, "전표 뒤에 바뀐 근무가 있어서 되돌리는 전표를 만들 수 없어요.");
+  const refreshSlips = async () => { await Promise.all([data.refresh(), slips.refresh()]); };
+  const visibleShifts = display.map((shift) => shift.id === adjust?.id ? { ...shift, day: adjust.day, start: adjust.start, end: adjust.end } : shift);
   // Drag a handle to resize a shift. Bounds are checked here so an invalid length can't be produced;
-  // the server still validates on save. The new length shows immediately and reverts if saving fails.
+  // the server still validates when the slip is saved and confirmed.
   function startResize(event: ReactPointerEvent<HTMLSpanElement>, shift: Shift, edge: "start" | "end") {
     event.preventDefault();
     event.stopPropagation();
     const handle = event.currentTarget;
     const grid = handle.closest(".sch-track")!.getBoundingClientRect();
-    const others = data.data!.shifts.filter((other) => other.id !== shift.id && other.staff_id === shift.staff_id && other.day === shift.day);
+    const others = display.filter((other) => other.id !== shift.id && other.staff_id === shift.staff_id && other.day === shift.day);
     const min = edge === "start" ? Math.max(540, ...others.filter((other) => other.end <= shift.start).map((other) => other.end)) : shift.start + 30;
     const max = edge === "start" ? shift.end - 30 : Math.min(1320, ...others.filter((other) => other.start >= shift.end).map((other) => other.start));
     let next = { id: shift.id, day: shift.day, start: shift.start, end: shift.end };
@@ -151,26 +217,16 @@ export default function Schedule({ user }: { user: User }) {
       next = { ...next, [edge]: Math.min(max, Math.max(min, minute)) };
       setAdjust(next);
     };
-    const finish = async (save: boolean) => {
+    const finish = (save: boolean) => {
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", cancel);
-      if (!save || (next.start === shift.start && next.end === shift.end)) {
-        setAdjust(null);
-        return;
-      }
-      try {
-        await api(`/shifts/${shift.id}`, "PUT", { staff_id: shift.staff_id, day: shift.day, start: next.start, end: next.end, role: shift.role });
-        await data.refresh();
-        notice(`근무 시간을 ${time(next.start)}–${time(next.end)}로 바꿨어요.`, restore(shift));
-      } catch (error) {
-        notice(error instanceof Error ? error.message : "근무를 저장하지 못했어요.");
-      } finally {
-        setAdjust(null);
-      }
+      setAdjust(null);
+      if (save && (next.start !== shift.start || next.end !== shift.end))
+        setDraft((current) => putDraft(current, base, { ...shift, start: next.start, end: next.end }));
     };
-    const up = () => void finish(true);
-    const cancel = () => void finish(false);
+    const up = () => finish(true);
+    const cancel = () => finish(false);
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", cancel);
@@ -201,49 +257,40 @@ export default function Schedule({ user }: { user: User }) {
       next = { id: shift.id, day: index < 0 ? next.day : dates[index], start, end: start + length };
       setAdjust(next);
     };
-    const finish = async (save: boolean) => {
+    const finish = (save: boolean) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
       setTimeout(() => { dragged.current = false; });
       if (!moving) return;
-      if (!save || (next.day === shift.day && next.start === shift.start)) return setAdjust(null);
-      if (overlaps(data.data!.shifts, { staff_id: shift.staff_id, day: next.day, start: next.start, end: next.end }, shift.id)) {
-        notice("같은 사람의 근무와 겹쳐서 옮길 수 없어요.");
-        return setAdjust(null);
-      }
-      try {
-        await api(`/shifts/${shift.id}`, "PUT", { staff_id: shift.staff_id, day: next.day, start: next.start, end: next.end, role: shift.role });
-        await data.refresh();
-        notice(`근무를 ${days[dates.indexOf(next.day)]}요일 ${time(next.start)}–${time(next.end)}로 옮겼어요.`, restore(shift));
-      } catch (error) {
-        notice(error instanceof Error ? error.message : "근무를 저장하지 못했어요.");
-      } finally {
-        setAdjust(null);
-      }
+      setAdjust(null);
+      if (!save || (next.day === shift.day && next.start === shift.start)) return;
+      if (overlaps(display, { staff_id: shift.staff_id, day: next.day, start: next.start, end: next.end }, shift.id))
+        return notice("같은 사람의 근무와 겹쳐서 옮길 수 없어요.");
+      setDraft((current) => putDraft(current, base, { ...shift, day: next.day, start: next.start, end: next.end }));
     };
-    const up = () => void finish(true);
-    const cancel = () => void finish(false);
+    const up = () => finish(true);
+    const cancel = () => finish(false);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
   }
   // 화면의 블록은 드래그 중 길이가 바뀐 사본일 수 있어 원본을 찾아 넘긴다.
-  const find = (shift: Shift) => data.data!.shifts.find((entry) => entry.id === shift.id)!;
+  const find = (shift: Shift) => display.find((entry) => entry.id === shift.id)!;
   const confirmedView = view === "confirmed";
   const editing: Editing = !admin ? {} : confirmedView ? (original.error ? {} : {
     editLabel: "확정 근무 수정",
-    onAdd: (draft) => setConfirmedEditor({ draft }),
+    onAdd: (slot) => setConfirmedEditor({ slot }),
     onEdit: (shift) => setConfirmedEditor({ shift }),
   }) : {
-    onAdd: (draft) => { if (!dragged.current) setEditor({ draft }); },
+    onAdd: (slot) => { if (!dragged.current) setEditor({ slot }); },
     onEdit: (shift) => { if (!dragged.current) setEditor({ shift: find(shift) }); },
     onResize: (event, shift, edge) => startResize(event, find(shift), edge),
     onMove: (event, shift) => startMove(event, find(shift)),
   };
   // 지금 보는 표: 주간표 또는 이 주 날짜에 얹은 확정표
   const source = confirmedView ? original : data;
-  const shifts = confirmedView ? original.data?.shifts ?? [] : visibleShifts;
+  const shifts = confirmedView ? original.data?.shifts ?? [] : [...visibleShifts, ...ghosts];
   const staff = source.data?.staff ?? [];
   // 추가·수정·이동으로 달라진 블록을 잠깐 강조한다. 같은 표(보기·주)의 직전 모습과 비교하므로 주를 넘길 때는 반응하지 않는다.
   const saved = confirmedView ? original.data?.shifts : data.data?.shifts;
@@ -287,11 +334,23 @@ export default function Schedule({ user }: { user: User }) {
           {original.data && !original.data.saved && (
             <Action disabled={!canSaveFirst} run={saveFirst}>이 주간표를 확정표로 저장</Action>
           )}
-          {mobile && <p className="menu-hint">빈 칸을 누르면 근무 추가, 근무를 누르면 수정이에요.{confirmedView ? "" : " 위·아래 끝을 끌면 길이를 바꿔요."}</p>}
+          {mobile && <p className="menu-hint">빈 칸을 누르면 근무 추가, 근무를 누르면 수정이에요.{confirmedView ? "" : " 위·아래 끝을 끌면 길이를 바꿔요. 바꾼 내용은 초안이에요. 전표를 만들어야 요청돼요."}</p>}
         </AdminMenu>
       )}
     </>
   );
+  // 초안 막대: 되돌리기·전표 만들기 (관리자, 이번 주 보기)
+  const draftBar = admin && !confirmedView && (
+    <div className="sch-draft">
+      {stale && <p className="inline-error" role="alert">다른 곳에서 바뀐 근무가 있어요. 초안을 되돌리고 다시 해 주세요.</p>}
+      <button type="button" className="btn small" disabled={!count && !draft.slip} onClick={revert}>{draft.slip ? "수정 취소" : "초안 되돌리기"}</button>
+      <button type="button" className="btn small primary" disabled={!count || stale} onClick={() => setCreating(true)}>
+        {draft.slip ? "전표 고치기" : "전표 만들기"} ({count}건)
+      </button>
+    </div>
+  );
+  const track = { pending: confirmedView ? undefined : pending, drafted: confirmedView ? undefined : drafted, onSlip: setOpened };
+  const openedSlip = slips.data?.find((slip) => slip.id === opened);
   const date = dates[day];
   const dayShifts = shifts.filter((shift) => shift.day === date).sort((a, b) => a.start - b.start || a.id - b.id);
   const dayChanged = confirmedView ? NONE : changedOn(day);
@@ -312,8 +371,9 @@ export default function Schedule({ user }: { user: User }) {
         <div className="sch-legend">
           <Badge color="blue">데스크</Badge>
           <Badge color="yellow">대기</Badge>
-          {!confirmedView && <Badge color="red">확정표와 다름</Badge>}
+          {!confirmedView && <><Badge color="red">변경</Badge><Badge color="yellow" fill>요청 중</Badge></>}
         </div>
+        {draftBar}
         {source.data ? (
           <>
             <ResourceError error={source.error} retry={source.refresh} />
@@ -331,6 +391,7 @@ export default function Schedule({ user }: { user: User }) {
                   template={confirmedView}
                   today={!confirmedView && date === todayKey}
                   now={!confirmedView && date === todayKey ? now : undefined}
+                  {...track}
                   {...editing}
                 />
               </div>
@@ -349,17 +410,17 @@ export default function Schedule({ user }: { user: User }) {
           <strong className="sch-title">확정표</strong>
         ) : (
           <div className="sch-week">
-            <button type="button" className="sch-nav" aria-label="이전 주" onClick={() => setWeek(addDays(week, -7))}><Icon name="left" /></button>
+            <button type="button" className="sch-nav" aria-label="이전 주" onClick={() => moveWeek(addDays(week, -7))}><Icon name="left" /></button>
             <strong className="sch-title" aria-live="polite">{weekLabel(week)}</strong>
             <span className="sch-range">{range}</span>
-            <button type="button" className="sch-nav" aria-label="다음 주" onClick={() => setWeek(addDays(week, 7))}><Icon name="chevron" /></button>
-            {week !== monday() && <button type="button" className="text-btn sch-today" onClick={() => setWeek(monday())}>이번 주로</button>}
+            <button type="button" className="sch-nav" aria-label="다음 주" onClick={() => moveWeek(addDays(week, 7))}><Icon name="chevron" /></button>
+            {week !== monday() && <button type="button" className="text-btn sch-today" onClick={() => moveWeek(monday())}>이번 주로</button>}
           </div>
         )}
         <div className="sch-legend">
           <Badge color="blue">데스크</Badge>
           <Badge color="yellow">대기</Badge>
-          {!confirmedView && <Badge color="red">확정표와 다름</Badge>}
+          {!confirmedView && <><Badge color="red">변경</Badge><Badge color="yellow" fill>요청 중</Badge></>}
         </div>
         <Menu
           className="admin-menu sch-person"
@@ -380,6 +441,7 @@ export default function Schedule({ user }: { user: User }) {
           {!!picked.length && <><hr /><button type="button" onClick={() => setPicked([])}>모두 보기</button></>}
         </Menu>
       </div>
+      {draftBar}
       {source.data ? (
         <>
           <ResourceError error={source.error} retry={source.refresh} />
@@ -400,6 +462,7 @@ export default function Schedule({ user }: { user: User }) {
                     template={confirmedView}
                     today={!confirmedView && entry === todayKey}
                     now={!confirmedView && entry === todayKey ? now : undefined}
+                    {...track}
                     {...editing}
                   />
                 ))}
@@ -419,40 +482,61 @@ export default function Schedule({ user }: { user: User }) {
           <WeekStepper
             label={`${weekLabel(week)} · ${range}`}
             current={week === monday()}
-            onMove={(offset) => setWeek(addDays(week, offset * 7))}
+            onMove={(offset) => moveWeek(addDays(week, offset * 7))}
             onToday={() => {
-              setWeek(monday());
-              setDay(todayIndex());
+              if (moveWeek(monday())) setDay(todayIndex());
             }}
           />
         ))}
         title="시간표"
-        lower={!mobile && (confirmedView ? (admin ? "매주 기본이 되는 표예요. 빈 칸을 눌러 추가하고 근무를 눌러 고칠 수 있지만, 이번 주 표처럼 끌어서 옮기거나 길이를 바꿀 수는 없어요." : "매주 기본이 되는 표예요") : admin ? "빈 칸을 누르면 근무 추가, 근무를 누르면 수정, 위·아래 끝을 끌면 길이, 블록을 끌면 자리를 바꿔요." : undefined)}
+        lower={!mobile && (confirmedView ? (admin ? "매주 기본이 되는 표예요. 빈 칸을 눌러 추가하고 근무를 눌러 고칠 수 있지만, 이번 주 표처럼 끌어서 옮기거나 길이를 바꿀 수는 없어요." : "매주 기본이 되는 표예요") : admin ? "빈 칸을 누르면 근무 추가, 근무를 누르면 수정, 위·아래 끝을 끌면 길이, 블록을 끌면 자리를 바꿔요. 바꾼 내용은 초안으로 남고, 전표를 만들어 요청해요." : undefined)}
         actions={actions}
       />
       {mobile ? mobileBody : desktopBody}
-      <Card className="sch-card" labelledBy="sch-hours-title">
-        <ListHeader id="sch-hours-title" title="이번 주 근무 시간" />
-        {original.data?.saved ? (
-          hours.data ? <>
-            <ResourceError error={original.error} retry={original.refresh} />
-            <ResourceError error={hours.error} retry={hours.refresh} />
-            <Stats week={original.data} overrides={hours.data.overrides} />
-          </> : <Loading error={hours.error} retry={hours.refresh} />
-        ) : original.data ? <p className="sch-empty-note">확정된 근무 시간표를 먼저 저장해 주세요.</p> : <Loading error={original.error} retry={original.refresh} />}
-      </Card>
+      <div className="sch-bottom">
+        <Card className="sch-card" labelledBy="sch-hours-title">
+          <ListHeader id="sch-hours-title" title="이번 주 근무 시간" />
+          {original.data?.saved ? (
+            hours.data ? <>
+              <ResourceError error={original.error} retry={original.refresh} />
+              <ResourceError error={hours.error} retry={hours.refresh} />
+              <Stats week={original.data} overrides={hours.data.overrides} />
+            </> : <Loading error={hours.error} retry={hours.refresh} />
+          ) : original.data ? <p className="sch-empty-note">확정된 근무 시간표를 먼저 저장해 주세요.</p> : <Loading error={original.error} retry={original.refresh} />}
+        </Card>
+        <Card className="sch-card" labelledBy="sch-slips-title">
+          <SlipList resource={slips} staff={data.data?.staff ?? []} user={user} onOpen={(slip) => setOpened(slip.id)} onEdit={editSlip} onChanged={refreshSlips} />
+        </Card>
+      </div>
       {confirmedEditor && original.data && (
-        <ShiftEditor key={`${week}/${confirmedEditor.shift?.id ?? "new"}`} week={original.data} shift={confirmedEditor.shift} draft={confirmedEditor.draft} confirmed onClose={() => setConfirmedEditor(null)} onSaved={savedOriginal} />
+        <ShiftEditor key={`${week}/${confirmedEditor.shift?.id ?? "new"}`} week={original.data} shift={confirmedEditor.shift} slot={confirmedEditor.slot} confirmed onClose={() => setConfirmedEditor(null)} onSaved={savedOriginal} />
       )}
       {editor && data.data && (
         <ShiftEditor
           key={editor.shift?.id ?? "new"}
-          week={data.data}
+          week={{ ...data.data, shifts: display }}
           shift={editor.shift}
-          draft={editor.draft}
+          slot={editor.slot}
           onClose={() => setEditor(null)}
-          onSaved={data.refresh}
+          onPut={(entry) => setDraft((current) => putDraft(current, base, { ...entry, id: editor.shift?.id ?? nextId(current) }))}
+          onRemove={(shift) => setDraft((current) => removeDraft(current, base, shift))}
         />
+      )}
+      {creating && data.data && (
+        <SlipCreate
+          draft={draft}
+          staff={data.data.staff}
+          onClose={() => setCreating(false)}
+          onSaved={async (text) => {
+            setCreating(false);
+            setDraft(emptyDraft);
+            await refreshSlips();
+            notice(text);
+          }}
+        />
+      )}
+      {openedSlip && (
+        <SlipDialog slip={openedSlip} staff={data.data?.staff ?? []} admin={admin} onClose={() => setOpened(null)} onReverse={() => reverseSlip(openedSlip)} />
       )}
       {copying && (
         <Modal title="확정표를 주간 근무 시간표에 붙여넣기" onClose={() => setCopying(false)}>
@@ -462,12 +546,15 @@ export default function Schedule({ user }: { user: User }) {
             onSave={async (form) => {
               type CopyResult = { ok: boolean; existing?: number; count?: number; skipped?: number };
               const target = value(form, "target");
+              const clears = monday(target) === week; // 보고 있는 주를 덮어쓰면 초안이 맞지 않게 된다
+              if (clears && !discard("확정표대로 채울까요?")) return;
               let result = await api<CopyResult>("/schedule/original/copy", "POST", { target });
               if (!result.ok) {
                 if (!confirm(`대상 주에 근무 ${result.existing}개가 있어요. 모두 지우고 확정표로 덮어쓸까요?`)) return;
                 result = await api<CopyResult>("/schedule/original/copy", "POST", { target, overwrite: true });
               }
               setCopying(false);
+              if (clears) setDraft(emptyDraft);
               await data.refresh();
               notice(`${result.count}개 확정 근무를 주간표에 붙여넣었어요.${result.skipped ? ` 퇴직한 근무자의 근무 ${result.skipped}개는 제외했어요.` : ""}`);
             }}
@@ -497,7 +584,8 @@ function TimeAxis() {
 }
 // 하루 한 열의 근무 블록 (데스크톱 주간표·확정표). template이면 날짜 없이 요일만 쓴다.
 // onAdd/onEdit/onResize가 있으면 빈 칸 클릭 추가, 블록 클릭 편집, 위·아래 끝 드래그 조정을 켠다.
-function DayTrack({ date, shifts, staff, changed, dim = [], flash = [], dragging, template = false, today = false, now, editLabel = "근무 수정", onAdd, onEdit, onResize, onMove }: Editing & {
+// pending(근무 id → 요청 중 전표 id) 블록은 주황 점선이고 누르면 전표를 연다. 끌거나 고칠 수 없다. drafted는 초안(파랑 점선).
+function DayTrack({ date, shifts, staff, changed, dim = [], flash = [], dragging, template = false, today = false, now, pending, drafted, onSlip, editLabel = "근무 수정", onAdd, onEdit: edit, onResize: resize, onMove: move }: Editing & {
   date: string;
   shifts: Shift[];
   staff: Week["staff"];
@@ -508,6 +596,9 @@ function DayTrack({ date, shifts, staff, changed, dim = [], flash = [], dragging
   template?: boolean;
   today?: boolean;
   now?: { minute: number; clock: string };
+  pending?: Map<number, number>;
+  drafted?: Set<number>;
+  onSlip?: (slipId: number) => void;
 }) {
   const weekday = weekdayOf(date) - 1;
   const placed = layout(shifts);
@@ -531,17 +622,20 @@ function DayTrack({ date, shifts, staff, changed, dim = [], flash = [], dragging
         {placed.entries.map((shift) => {
           const name = staff.find((person) => person.id === shift.staff_id)?.name ?? "근무자";
           const span = (shift.end - shift.start) / 30;
-          const label = `${name} · ${time(shift.start)}–${time(shift.end)} · ${roleName(shift)}${changed.has(shift.id) ? " · 확정표와 다름" : ""}`;
+          const slip = pending?.get(shift.id);
+          const draft = drafted?.has(shift.id);
+          const [onEdit, onResize, onMove] = slip === undefined ? [edit, resize, move] : [];
+          const label = `${name} · ${time(shift.start)}–${time(shift.end)} · ${roleName(shift)}${changed.has(shift.id) ? " · 변경" : ""}${slip !== undefined ? " · 요청 중" : ""}${draft ? " · 초안" : ""}`;
           return (
             <button
               key={shift.id}
               type="button"
               data-shift-id={shift.id}
-              className={`sch-block ${shift.role === "desk" ? "is-desk" : "is-standby"}${span === 1 ? " is-short" : ""}${dim.length && !dim.includes(shift.staff_id) ? " is-dim" : ""}${changed.has(shift.id) ? " is-changed" : ""}${onEdit ? " is-editable" : ""}${onMove ? " is-movable" : ""}${flash.includes(shift.id) ? " is-flash" : ""}${dragging === shift.id ? " is-dragging" : ""}`}
+              className={`sch-block ${shift.role === "desk" ? "is-desk" : "is-standby"}${span === 1 ? " is-short" : ""}${dim.length && !dim.includes(shift.staff_id) ? " is-dim" : ""}${changed.has(shift.id) ? " is-changed" : ""}${slip !== undefined ? " is-pending" : ""}${draft ? " is-draft" : ""}${onEdit ? " is-editable" : ""}${onMove ? " is-movable" : ""}${flash.includes(shift.id) ? " is-flash" : ""}${dragging === shift.id ? " is-dragging" : ""}`}
               style={{ gridRow: `${(shift.start - 540) / 30 + 1}/span ${span}`, gridColumn: shift.lane + 1 }}
               title={label}
-              aria-label={`${label}${onEdit ? ` · ${editLabel}` : ""}`}
-              onClick={onEdit && (() => onEdit(shift))}
+              aria-label={`${label}${slip !== undefined ? " · 전표 보기" : onEdit ? ` · ${editLabel}` : ""}`}
+              onClick={slip !== undefined ? () => onSlip?.(slip) : onEdit && (() => onEdit(shift))}
               onPointerDown={onMove && ((event) => onMove(event, shift))}
             >
               <strong>{name}</strong>
@@ -635,56 +729,62 @@ function TimeSelect({ name, label, initial, min, max }: { name: string; label: s
 function ShiftEditor({
   week,
   shift,
-  draft,
+  slot,
   confirmed = false,
   onClose,
   onSaved,
+  onPut,
+  onRemove,
 }: {
   week: Week;
   shift?: Shift;
-  draft?: Draft;
+  slot?: Slot;
   confirmed?: boolean;
   onClose: () => void;
-  onSaved: () => Promise<void>;
+  onSaved?: () => Promise<void>; // 확정표: 바로 저장한 뒤
+  onPut?: (entry: Omit<Shift, "id">) => void; // 주간표: 초안에 반영
+  onRemove?: (shift: Shift) => void;
 }) {
   const notice = useNotice();
-  // 되돌리기: 확정표는 연 시점의 표 전체를, 주간표 수정은 수정 전 값을 다시 저장한다. 주간표 새 근무 추가는 새 id를 몰라 되돌리기가 없다.
-  const undo = (save: () => Promise<unknown>) => async () => { await save(); await onSaved(); };
-  const undoConfirmed = undo(() => api("/schedule/original", "PUT", { shifts: week.shifts.map(toConfirmed) }));
+  // 확정표 되돌리기: 연 시점의 표 전체를 다시 저장한다. 주간표는 초안이라 되돌리기가 따로 없다.
+  const undoConfirmed = async () => {
+    await api("/schedule/original", "PUT", { shifts: week.shifts.map(toConfirmed) });
+    await onSaved?.();
+  };
   return (
     <Modal title={confirmed ? (shift ? "확정 근무 수정" : "확정 근무 추가") : shift ? "근무 수정" : "근무 추가"} onClose={onClose}>
       <Form
         onClose={onClose}
-        submit="저장하기"
+        submit={confirmed ? "저장하기" : "초안에 반영"}
         onSave={async (form) => {
           const entry = {
             staff_id: numeric(form, "staff_id"),
             start: minutes(value(form, "start")),
             end: minutes(value(form, "end")),
-            role: value(form, "role"),
+            role: value(form, "role") as Shift["role"],
           };
           const day = confirmed ? addDays(week.week, numeric(form, "weekday") - 1) : value(form, "day");
           if (entry.end <= entry.start) throw new Error("종료 시각은 시작 시각보다 늦어야 해요.");
           if (overlaps(week.shifts, { ...entry, day }, shift?.id)) throw new Error("같은 사람의 근무 시간이 겹칩니다.");
-          if (confirmed) {
-            await api("/schedule/original", "PUT", { shifts: [...week.shifts.filter((item) => item.id !== shift?.id).map(toConfirmed), { ...entry, weekday: numeric(form, "weekday") }] });
-          } else {
-            await api(shift ? `/shifts/${shift.id}` : "/shifts", shift ? "PUT" : "POST", { ...entry, day });
+          if (!confirmed) {
+            onPut?.({ ...entry, day });
+            return onClose();
           }
+          await api("/schedule/original", "PUT", { shifts: [...week.shifts.filter((item) => item.id !== shift?.id).map(toConfirmed), { ...entry, weekday: numeric(form, "weekday") }] });
           onClose();
-          await onSaved();
-          notice("근무를 저장했어요.", confirmed ? undoConfirmed : shift && undo(() => api(`/shifts/${shift.id}`, "PUT", fields(shift))));
+          await onSaved?.();
+          notice("근무를 저장했어요.", undoConfirmed);
         }}
       >
         {confirmed ? (
           <Field label="요일">
-            <select name="weekday" defaultValue={weekdayOf(shift?.day ?? draft?.day ?? week.week)}>
+            <select name="weekday" defaultValue={weekdayOf(shift?.day ?? slot?.day ?? week.week)}>
               {days.map((day, index) => <option key={day} value={index + 1}>{day}요일</option>)}
             </select>
           </Field>
         ) : (
           <Field label="날짜">
-            <input name="day" type="date" required defaultValue={shift?.day ?? draft?.day ?? week.week} />
+            <input name="day" type="date" required min={week.week} max={addDays(week.week, 4)} defaultValue={shift?.day ?? slot?.day ?? week.week} />
           </Field>
         )}
         <Field label="근무자">
@@ -707,21 +807,21 @@ function ShiftEditor({
             <option value="general">대기 근무</option>
           </select>
         </Field>
-        <TimeSelect name="start" label="시작 시각" initial={shift?.start ?? draft?.start ?? 540} min={540} max={1290} />
-        <TimeSelect name="end" label="종료 시각" initial={shift?.end ?? draft?.end ?? 600} min={570} max={1320} />
+        <TimeSelect name="start" label="시작 시각" initial={shift?.start ?? slot?.start ?? 540} min={540} max={1290} />
+        <TimeSelect name="end" label="종료 시각" initial={shift?.end ?? slot?.end ?? 600} min={570} max={1320} />
         {shift && (
           <Action
             className="btn danger"
             run={async () => {
               if (!confirm("이 근무를 삭제할까요?")) return;
-              if (confirmed) {
-                await api("/schedule/original", "PUT", { shifts: week.shifts.filter((entry) => entry.id !== shift.id).map(toConfirmed) });
-              } else {
-                await api(`/shifts/${shift.id}`, "DELETE");
+              if (!confirmed) {
+                onRemove?.(shift);
+                return onClose();
               }
+              await api("/schedule/original", "PUT", { shifts: week.shifts.filter((entry) => entry.id !== shift.id).map(toConfirmed) });
               onClose();
-              await onSaved();
-              notice("근무를 삭제했어요.", confirmed ? undoConfirmed : undo(() => api("/shifts", "POST", fields(shift))));
+              await onSaved?.();
+              notice("근무를 삭제했어요.", undoConfirmed);
             }}
           >
             삭제

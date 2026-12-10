@@ -42,13 +42,16 @@
 .sch-empty{position:absolute;top:40%;left:0;right:0;text-align:center;font-size:14px;color:var(--text-3)}
 .sch-now{position:absolute;left:-6px;right:-6px;z-index:4;border-top:2px solid var(--blue500);pointer-events:none}
 
-/* 근무 블록: 데스크 blue50 · 대기 orange50 · 확정표와 다름 빨강 점선 */
+/* 근무 블록: 데스크 blue50 · 대기 orange50 · 변경 빨강 점선 · 요청 중 주황 점선 · 초안 파랑 점선 */
 .sch-block{position:relative;z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;margin:2px 0;padding:6px 8px;border:0;border-radius:8px;background:var(--orange50);color:var(--ink);text-align:left;line-height:1.3;overflow:hidden;cursor:default}
 .sch-block.is-desk{background:var(--blue50)}
 .sch-block strong{max-width:100%;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sch-block small{max-width:100%;font-size:12px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sch-block.is-short{justify-content:center;padding:0 8px}
 .sch-block.is-changed{outline:1.5px dashed var(--red600);outline-offset:-1.5px}
+/* 우선순위는 순서로: 초안(파랑) > 요청 중(주황) > 변경(빨강) */
+.sch-block.is-pending{outline:2px dashed var(--orange400);outline-offset:-2px;cursor:pointer}
+.sch-block.is-draft{outline:2px dashed var(--blue500);outline-offset:-2px}
 .sch-block.is-dim{opacity:.25}
 .sch-block.is-editable{cursor:pointer}
 .sch-block.is-movable{cursor:grab;user-select:none;-webkit-user-select:none}
@@ -63,7 +66,46 @@
 @media(pointer:coarse){.sch-handle{height:16px}}
 @media(hover:hover){.sch-block.is-editable:hover{filter:brightness(.97)}}
 
+/* 초안 막대 · 아래 두 카드(근무 시간 | 근무 변경 요청) */
+.sch-draft{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;padding:0 24px 8px}
+.sch-draft .inline-error{flex-basis:100%;margin:0}
+.sch-bottom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+
+/* 근무 변경 전표 (시안 7-D1): 회색 바탕 위 톱니 달린 흰 종이 */
+.slip{width:100%;max-width:340px;margin:0 auto;padding:28px 20px;background:var(--canvas);color:var(--ink);font-variant-numeric:tabular-nums}
+.slip::before,.slip::after{content:"";display:block;height:9px}
+.slip::before{background:linear-gradient(45deg,var(--card) 6px,transparent 0) left bottom/12px 12px repeat-x,linear-gradient(-45deg,var(--card) 6px,transparent 0) left bottom/12px 12px repeat-x}
+.slip::after{background:linear-gradient(135deg,var(--card) 6px,transparent 0) left top/12px 12px repeat-x,linear-gradient(-135deg,var(--card) 6px,transparent 0) left top/12px 12px repeat-x}
+.slip-paper{display:flex;flex-direction:column;gap:16px;min-height:380px;padding:24px 24px 20px;background:var(--card)}
+.slip-paper>hr:last-of-type{margin-top:auto}
+.slip-paper>hr{width:100%;margin:0;border:0;border-top:1.5px dashed var(--grey300)}
+.slip-top{text-align:center}
+.slip-top span{font-size:12px;letter-spacing:2px;color:var(--grey600)}
+.slip-top h3{margin:4px 0 0;font-size:20px;line-height:1.4;font-weight:700}
+.slip-meta{display:flex;flex-direction:column;gap:4px;margin:0;font-size:14px}
+.slip-meta div,.slip-foot{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.slip-meta dt,.slip-foot span,.slip-col{color:var(--grey600)}
+.slip-meta dd{margin:0;color:var(--grey700)}
+.slip-meta strong{font-size:15px;font-weight:600;color:var(--ink)}
+.slip-grid{display:grid;grid-template-columns:56px minmax(0,1fr) minmax(0,1fr);row-gap:8px;align-items:baseline;font-size:15px}
+.slip-grid>strong{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slip-col{text-align:right;font-size:12px}
+.slip-day{grid-column:1/-1;font-size:12px;color:var(--grey600)}
+.slip-cell{display:flex;flex-direction:column;align-items:flex-end;color:var(--grey500)}
+.slip-cell small{font-size:12px;font-weight:400;line-height:1.4;color:var(--grey500)}
+.slip-cell.is-before .slip-time{text-decoration:line-through}
+.slip-cell.is-cancel{font-weight:600;color:var(--red600)}
+.slip-cell.is-after{font-weight:600;color:var(--blue700)}
+.slip-foot span{font-size:14px}
+.slip-foot strong{font-size:16px;font-weight:700}
+.slip-row.is-confirmed :is(.list-row-title,.list-row-sub){color:var(--grey500);text-decoration:line-through}
+.slip-previews{display:flex;flex-direction:column;gap:12px;margin:14px 0}
+
 @media(max-width:899px){
+  .sch-draft{padding:0 20px 8px}
+  .sch-bottom{display:flex;flex-direction:column}
+  .schedule-workspace .sch-bottom>.tds-card{border-top:12px solid var(--canvas)}
+  .slip{padding:20px 12px}
   body[data-page=schedule]{background:#fff}
   .schedule-workspace.view{gap:0}
   .schedule-workspace .tds-card{border-radius:0}

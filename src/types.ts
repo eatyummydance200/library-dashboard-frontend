@@ -29,6 +29,28 @@ export interface Shift {
   end: number;
   role: "desk" | "general";
 }
+export interface SlipTime {
+  start: number;
+  end: number;
+  role: Shift["role"];
+}
+export interface SlipLine {
+  day: string;
+  kind: "cancel" | "add" | "change";
+  shift_id: number | null;
+  staff_id: number;
+  before: SlipTime | null;
+  after: SlipTime | null;
+}
+export interface Slip {
+  id: number;
+  day: string;
+  applicant_id: number;
+  status: "requested" | "confirmed";
+  issued_at: string;
+  confirmed_at: string | null;
+  lines: SlipLine[];
+}
 export interface Week {
   week: string;
   staff: Staff[];
