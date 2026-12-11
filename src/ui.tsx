@@ -131,11 +131,14 @@ export function Modal({
   onClose,
   children,
   className = "",
+  dismissible = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   className?: string;
+  /** 바깥(배경)을 눌러도 닫는다 */
+  dismissible?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -150,6 +153,12 @@ export function Modal({
       className={`dialog ${className}`}
       aria-labelledby={id}
       onCancel={onClose}
+      // 배경 클릭은 target이 dialog다. 안쪽 여백 클릭도 dialog라 좌표로 가린다.
+      onClick={dismissible ? (event) => {
+        if (event.target !== event.currentTarget) return;
+        const r = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) onClose();
+      } : undefined}
     >
       <div className="dialog-head">
         <h2 id={id}>{title}</h2>
@@ -166,11 +175,14 @@ export function Form({
   onSave,
   onClose,
   submit = "저장하기",
+  disabled = false,
 }: {
   children: ReactNode;
   onSave: (data: FormData) => Promise<void>;
   onClose: () => void;
   submit?: string;
+  /** 저장 버튼을 막는다(Enter 제출도 같이 막힌다) */
+  disabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -204,7 +216,7 @@ export function Form({
           <button className="btn" type="button" onClick={onClose}>
             취소
           </button>
-          <button className="btn primary" type="submit">
+          <button className="btn primary" type="submit" disabled={disabled}>
             {busy ? "저장 중…" : submit}
           </button>
         </div>

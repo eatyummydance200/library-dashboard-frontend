@@ -4,6 +4,7 @@ import { api, useResource } from "./api";
 import type { Staff, Teacher, User } from "./types";
 import { Field, Form, Loading, Modal, ResourceError, useMobile, useNotice, value } from "./ui";
 import { Badge, Card, Chevron, ListHeader, ListRow, PageTop, Segmented } from "./tds";
+import { WORK_TYPES } from "./WorkHours";
 
 type Kind = "staff" | "teacher";
 type Editor = { kind: "staff"; person?: Staff } | { kind: "teacher"; person?: Teacher };
@@ -130,6 +131,7 @@ export default function People({ user }: { user: User }) {
                 name: value(data, "name").trim(),
                 phone: value(data, "phone").trim(),
                 active: value(data, "active") === "true",
+                work_type: value(data, "work_type") || null,
               });
               setEditor(null);
               await staff.refresh();
@@ -153,6 +155,12 @@ export default function People({ user }: { user: User }) {
               <select name="active" defaultValue={String(editor.person ? !!editor.person.active : true)}>
                 <option value="true">재직</option>
                 <option value="false">비활성</option>
+              </select>
+            </Field>
+            <Field label="근로 유형">
+              <select name="work_type" defaultValue={editor.person?.work_type ?? ""}>
+                <option value="">미지정</option>
+                {Object.entries(WORK_TYPES).map(([key, type]) => <option key={key} value={key}>{type.label}</option>)}
               </select>
             </Field>
             <p className="hint">이름을 바꾸면 시간표와 근무 통계에도 함께 바뀌어요.</p>

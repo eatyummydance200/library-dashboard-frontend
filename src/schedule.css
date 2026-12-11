@@ -6,6 +6,8 @@
 .sch-empty-note{margin:0;padding:16px 24px;font-size:15px;color:var(--text-3)}
 .sch-adjusted{display:inline-flex;margin-left:6px;vertical-align:2px}
 .sch-total{font-size:17px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+/* 아래 줄: 이번 주 근무 시간 | 학기당 근무 시간(WorkHours.tsx). 모바일은 위아래로 */
+.sch-row{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
 
 /* ---------- 데스크톱 머리: 주 이동 · 범례 · 근무자 강조 ---------- */
 .sch-head{display:flex;align-items:center;flex-wrap:wrap;gap:12px 16px;padding:20px 24px 8px}
@@ -68,5 +70,6 @@
   .schedule-workspace.view{gap:0}
   .schedule-workspace .tds-card{border-radius:0}
   .schedule-workspace .tds-card+.tds-card{border-top:12px solid var(--canvas)}
+  .sch-row{display:block}
   .sch-empty-note{padding:16px 20px}
 }

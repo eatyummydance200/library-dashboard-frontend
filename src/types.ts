@@ -1,8 +1,20 @@
+export type WorkType = "national" | "service4" | "service6";
 export interface Staff {
   id: number;
   name: string;
   phone: string;
   active: number;
+  work_type: WorkType | null;
+}
+// GET /work-hours 한 사람. days는 기간(양끝 포함) 안 날짜별 근무 분 합, 0분 날은 없다.
+export interface WorkHours {
+  staff_id: number;
+  name: string;
+  work_type: WorkType | null;
+  period_start: string;
+  period_end: string;
+  prior_minutes: number;
+  days: { day: string; minutes: number }[];
 }
 export interface Teacher {
   id: number;
