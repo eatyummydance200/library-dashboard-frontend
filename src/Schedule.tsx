@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { api, useResource } from "./api";
-import type { ConfirmedShift, ConfirmedTable, OriginalWeek, Shift, User, Week, WeeklyHours } from "./types";
+import type { ConfirmedShift, ConfirmedTable, OriginalWeek, Shift, User, Week, WeeklyHours, WorkHours } from "./types";
 import {
   addDays,
   days,
@@ -15,6 +15,7 @@ import {
 import { todayIndex } from "./DayStrip";
 import { WeekStepper } from "./Issues";
 import { Badge, Card, ListHeader, ListRow, PageTop, Segmented, Tabs } from "./tds";
+import WorkHoursPage, { HoursCard } from "./WorkHours";
 import "./schedule.css";
 import {
   Action,
@@ -85,12 +86,14 @@ function layout(entries: Shift[]) {
 const roleName = (shift: Shift) => (shift.role === "desk" ? "데스크" : "대기");
 const fields = ({ staff_id, day, start, end, role }: Shift) => ({ staff_id, day, start, end, role });
 const NONE = new Set<number>();
-export default function Schedule({ user }: { user: User }) {
+// record가 있으면 시간표 대신 그 근무자의 근무 기록 화면(#hours/{id})을 보여준다. 시간표 상태(주·보기)는 유지된다.
+export default function Schedule({ user, record = null, onBack = () => {} }: { user: User; record?: number | null; onBack?: () => void }) {
   const [week, setWeek] = useState(monday());
   const data = useResource<Week>(`/schedule?week=${week}`);
   const table = useResource<ConfirmedTable>("/schedule/original");
   const original = { ...table, data: table.data && onWeek(table.data, week) };
   const hours = useResource<{ overrides: WeeklyHours[] }>("/schedule/hours");
+  const work = useResource<{ staff: WorkHours[] }>("/work-hours");
   const [clock, setClock] = useState(koreaParts());
   const [picked, setPicked] = useState<number[]>([]); // 강조할 근무자(비어 있으면 모두)
   const [editor, setEditor] = useState<{ shift?: Shift; draft?: Draft } | null>(null);
@@ -110,6 +113,7 @@ export default function Schedule({ user }: { user: User }) {
         void data.refresh();
         void table.refresh();
         void hours.refresh();
+        void work.refresh();
       }
     };
     const timer = setInterval(refresh, 60000);
@@ -118,7 +122,7 @@ export default function Schedule({ user }: { user: User }) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [data.refresh, table.refresh, hours.refresh]);
+  }, [data.refresh, table.refresh, hours.refresh, work.refresh]);
   const dates = days.map((_, index) => addDays(week, index));
   const savedOriginal = async () => { await Promise.all([table.refresh(), hours.refresh()]); };
   const canSaveFirst = !!data.data?.shifts.length && !data.error && !original.error;
@@ -412,6 +416,7 @@ export default function Schedule({ user }: { user: User }) {
       )}
     </Card>
   );
+  if (record !== null) return <WorkHoursPage user={user} staffId={record} resource={work} today={todayKey} onBack={onBack} />;
   return (
     <section className="view schedule-workspace" aria-label={mobile ? "시간표" : "주간 시간표"}>
       <PageTop
@@ -431,16 +436,19 @@ export default function Schedule({ user }: { user: User }) {
         actions={actions}
       />
       {mobile ? mobileBody : desktopBody}
-      <Card className="sch-card" labelledBy="sch-hours-title">
-        <ListHeader id="sch-hours-title" title="이번 주 근무 시간" />
-        {original.data?.saved ? (
-          hours.data ? <>
-            <ResourceError error={original.error} retry={original.refresh} />
-            <ResourceError error={hours.error} retry={hours.refresh} />
-            <Stats week={original.data} overrides={hours.data.overrides} />
-          </> : <Loading error={hours.error} retry={hours.refresh} />
-        ) : original.data ? <p className="sch-empty-note">확정된 근무 시간표를 먼저 저장해 주세요.</p> : <Loading error={original.error} retry={original.refresh} />}
-      </Card>
+      <div className="sch-row">
+        <Card className="sch-card" labelledBy="sch-hours-title">
+          <ListHeader id="sch-hours-title" title="이번 주 근무 시간" />
+          {original.data?.saved ? (
+            hours.data ? <>
+              <ResourceError error={original.error} retry={original.refresh} />
+              <ResourceError error={hours.error} retry={hours.refresh} />
+              <Stats week={original.data} overrides={hours.data.overrides} />
+            </> : <Loading error={hours.error} retry={hours.refresh} />
+          ) : original.data ? <p className="sch-empty-note">확정된 근무 시간표를 먼저 저장해 주세요.</p> : <Loading error={original.error} retry={original.refresh} />}
+        </Card>
+        <HoursCard resource={work} today={todayKey} />
+      </div>
       {confirmedEditor && original.data && (
         <ShiftEditor key={`${week}/${confirmedEditor.shift?.id ?? "new"}`} week={original.data} shift={confirmedEditor.shift} draft={confirmedEditor.draft} confirmed onClose={() => setConfirmedEditor(null)} onSaved={savedOriginal} />
       )}

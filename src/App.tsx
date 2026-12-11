@@ -264,23 +264,45 @@ function NavRow({ icon, label, sub, tail, current, onClick, quiet, aria }: {
 function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   // #manual/2-1, #regulations/5 같은 섹션 링크로 바로 연다
   const docHash = () => /^#(manual|regulations)(?:\/|$)/.exec(window.location.hash)?.[1] as "manual" | "regulations" | undefined;
-  const [view, setView] = useState<View>(() => docHash() ?? "dashboard");
+  // #hours/3: 시간표 탭 안에서 3번 근무자의 근무 기록을 연다
+  const recordHash = () => {
+    const id = /^#hours\/(\d+)$/.exec(window.location.hash)?.[1];
+    return id ? Number(id) : null;
+  };
+  const [record, setRecord] = useState(recordHash);
+  const [view, setView] = useState<View>(() => docHash() ?? (recordHash() === null ? "dashboard" : "schedule"));
+  const fromApp = useRef(false); // 앱 안의 링크로 열었으면 돌아갈 때 history.back()
+  const shown = useRef(record);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const issues = useResource<Issue[]>("/issues");
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const notice = useNotice();
   const mobile = useMobile();
   useEffect(() => {
-    document.body.dataset.page = view;
+    // 근무 기록은 시간표와 다른 바탕(모바일 회색 + 꽉 찬 카드)
+    document.body.dataset.page = record === null ? view : "hours";
     if (docHash() && docHash() !== view)
       window.history.replaceState(null, "", window.location.pathname);
     // 탭을 바꾸면 새 화면의 맨 위부터 보여준다 (매뉴얼은 #manual/섹션으로 직접 스크롤)
     window.scrollTo?.(0, 0);
-  }, [view]);
+    // 근무 기록을 열면 제목으로, 닫으면 그 사람 행으로 포커스를 옮긴다 (처음 그릴 때는 그대로)
+    const closed = shown.current;
+    shown.current = record;
+    if (closed === record) return;
+    const target = document.querySelector<HTMLElement>(record === null ? `a[href="#hours/${closed}"]` : ".hours-page h1");
+    if (record !== null) target?.setAttribute("tabindex", "-1");
+    target?.focus();
+  }, [view, record]);
   useEffect(() => {
     const open = () => {
       const target = docHash();
       if (target) setView(target);
+      const id = recordHash();
+      if (id !== null) {
+        fromApp.current = true;
+        setView("schedule");
+      }
+      setRecord(id);
     };
     window.addEventListener("hashchange", open);
     return () => window.removeEventListener("hashchange", open);
@@ -318,6 +340,16 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       lock.current = false;
     }
   }
+  function closeRecord() {
+    if (recordHash() !== null) window.history.replaceState(null, "", window.location.pathname);
+    fromApp.current = false;
+    setRecord(null);
+  }
+  // 메뉴로 화면을 바꾸면 근무 기록은 닫는다 (같은 시간표 탭을 눌러도)
+  function go(key: View) {
+    closeRecord();
+    setView(key);
+  }
   const inMore = view === "more" || view === "people" || view === "manual" || view === "regulations";
   return (
     <div className="shell">
@@ -333,14 +365,14 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
               icon={icon}
               label={label}
               current={view === key}
-              onClick={() => setView(key)}
+              onClick={() => go(key)}
               aria={key === "issues" && open ? `${label}, ${openLabel}` : undefined}
               tail={key === "issues" && !!open && <span className="side-badge" aria-hidden="true">{open}</span>}
             />
           ))}
           <p className="side-header">더보기</p>
           {more.map(([key, label, icon]) => (
-            <NavRow key={key} icon={icon} label={label} current={view === key} onClick={() => setView(key)} />
+            <NavRow key={key} icon={icon} label={label} current={view === key} onClick={() => go(key)} />
           ))}
           <hr className="side-divider" />
           <NavRow
@@ -365,7 +397,9 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           {view === "dashboard" && (
             <Dashboard user={user} issues={issues} showIssues={() => setView("issues")} />
           )}
-          {view === "schedule" && <Schedule user={user} />}
+          {view === "schedule" && (
+            <Schedule user={user} record={record} onBack={() => (fromApp.current ? window.history.back() : closeRecord())} />
+          )}
           {view === "people" && !viewer && <People user={user} />}
           {view === "issues" && <Issues resource={issues} user={user} />}
           {view === "monthly" && <Monthly user={user} />}
@@ -388,7 +422,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
                 className={current ? "is-current" : ""}
                 aria-current={current ? "page" : undefined}
                 aria-label={key === "issues" && open ? `${label}, ${openLabel}` : undefined}
-                onClick={() => setView(key)}
+                onClick={() => go(key)}
               >
                 <span className="tab-icon">
                   <Icon name={icon} />

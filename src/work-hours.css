@@ -1,0 +1,123 @@
+/* 학기당 근무 시간: 시간표 탭 카드와 개인 근무 기록 화면 (WorkHours.tsx).
+   값은 시안 docs/handoff/shift-hours/mockup-record.html을 TDS 토큰으로 옮긴 것. 조정 색 #90c2ff만 리터럴. */
+
+/* ---------- 시간표 탭 카드: 행 전체가 링크, 화살표 없음 ---------- */
+.list-row.hours-row{padding:0 12px}
+.hours-link{justify-content:space-between;min-height:64px;padding:8px 12px;border-radius:12px;text-decoration:none;transition:transform .15s var(--ease),background-color .2s}
+.hours-link .list-row-text{flex:1}
+.hours-link:active{transform:scale(.98)}
+.hours-link:focus-visible{outline:none;box-shadow:0 0 0 1px #8ac0ff,0 0 0 3px #b8d9ff}
+.hours-num{flex-shrink:0;font-size:15px;font-weight:600;color:var(--grey500);white-space:nowrap;font-variant-numeric:tabular-nums}
+.hours-num b{font-size:17px;font-weight:700;color:var(--ink)}
+.hours-num.is-over b{color:var(--red600)}
+@media(hover:hover){.hours-link:hover{background:var(--grey50)}}
+
+/* ---------- 근무 기록 화면 ---------- */
+.hours-page.view{gap:0}
+.hours-back{display:inline-flex;align-items:center;gap:2px;align-self:flex-start;min-height:36px;margin-left:8px;padding:0 10px 0 4px;border-radius:10px;color:var(--text-3);font-size:15px;font-weight:500}
+.hours-back svg{width:18px;height:18px}
+.hours-back:focus-visible{outline:none;box-shadow:0 0 0 1px #8ac0ff,0 0 0 3px #b8d9ff}
+@media(hover:hover){.hours-back:hover{background:var(--grey200);color:var(--ink)}}
+.hours-page .page-top-upper{font-size:22px;line-height:1.35;font-weight:600;letter-spacing:-.4px;color:var(--blue600)}
+.hours-main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.hours-side{display:flex;flex-direction:column;gap:16px}
+.hours-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 24px 4px}
+.hours-card-head h2{font-size:17px;font-weight:700}
+.hours-none{padding:20px 24px;font-size:15px;line-height:1.5;color:var(--text-2)}
+
+/* 최대 근무 시간: 0 ~ 최대 막대, 구간 끝에 누적 숫자 */
+.hours-legend-s{display:flex;gap:12px;font-size:13px;color:var(--text-3)}
+.hours-dot{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;vertical-align:1px}
+.hours-dot.a{background:#90c2ff}.hours-dot.d{background:var(--blue500)}.hours-dot.p{background:var(--grey300)}
+.hours-lim{padding:16px 24px 20px}
+.hours-lim+.hours-lim{border-top:1px solid var(--grey100)}
+.hours-lim h3{margin:0;font-size:15px;font-weight:600;color:var(--text-2)}
+.hours-chart{position:relative;margin:30px 0 24px;font-variant-numeric:tabular-nums}
+.hours-track{display:flex;height:10px;border-radius:5px;background:var(--grey100);overflow:hidden}
+.hours-track i{display:block;height:100%}
+.hours-track .a{background:#90c2ff}.hours-track .d{background:var(--blue500)}.hours-track .p{background:var(--grey300)}.hours-track .x{background:var(--red600)}
+.hours-lb{position:absolute;bottom:calc(100% + 6px);font-size:14px;font-weight:700;white-space:nowrap}
+.hours-lb.a{color:var(--blue300)}.hours-lb.d{color:var(--blue600)}.hours-lb.p{color:var(--grey500)}.hours-lb.over{color:var(--red600)}
+.hours-lb.low{bottom:auto;top:calc(100% + 6px)}
+.hours-ax{position:absolute;top:calc(100% + 6px);font-size:12px;color:var(--grey500)}
+
+/* 조정: 관리자는 회색 버튼 칸, 그 외는 같은 자리에 글자만 */
+.hours-adj{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hours-adj>span:first-child{font-size:15px;font-weight:600;color:var(--text-2)}
+.hours-adj-btn,.hours-adj-text{display:flex;align-items:center;gap:4px;min-height:44px;font-variant-numeric:tabular-nums}
+.hours-adj-btn{padding:0 14px;border-radius:12px;background:var(--grey100);transition:background-color .15s}
+.hours-adj-btn b,.hours-adj-text b{font-size:17px;font-weight:700;color:var(--ink)}
+.hours-adj-btn span,.hours-adj-text span{font-size:15px;color:var(--text-3)}
+.hours-adj-btn:focus-visible{outline:none;box-shadow:0 0 0 1px #8ac0ff,0 0 0 3px #b8d9ff}
+@media(hover:hover){.hours-adj-btn:hover{background:var(--grey200)}}
+.hours-adj-desc{margin-top:8px;font-size:13px;line-height:1.5;color:var(--grey500)}
+
+/* 근무 기준: 한 줄 4칸, 칸마다 상자 없음 */
+.hours-rules{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0;padding:8px 24px 20px;font-variant-numeric:tabular-nums}
+.hours-rules dt{font-size:13px;color:var(--text-3)}
+.hours-rules dd{margin:2px 0 0;font-size:15px;font-weight:700;white-space:nowrap}
+.hours-rules dd.is-none{font-weight:500;color:var(--grey500)}
+
+/* 조정 팝업: 모바일도 가운데 */
+.dialog.hours-dialog{width:min(360px,calc(100% - 40px));margin:auto;padding:24px;border-radius:24px}
+.dialog.hours-dialog::before{display:none}
+.hours-dialog-desc{margin-top:2px;font-size:15px;line-height:1.5;color:var(--text-2)}
+.hours-field{display:flex;align-items:center;gap:6px;height:56px;margin-top:20px;padding:0 16px;border-radius:12px;background:var(--grey100);cursor:text}
+.hours-field:focus-within{background:#fff;box-shadow:inset 0 0 0 2px var(--blue500)}
+.hours-field.is-bad{background:#fff;box-shadow:inset 0 0 0 2px var(--red600)}
+.hours-field input{flex:1;width:0;height:100%;padding:0;border:0;background:none;font-size:20px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+.hours-field input:focus,.hours-field input:focus-visible{outline:none;box-shadow:none}
+.hours-field input::placeholder{color:var(--grey400)}
+.hours-field input::-webkit-inner-spin-button,.hours-field input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.hours-field span{font-size:17px;color:var(--text-3)}
+.hours-error{margin-top:8px;font-size:13px;color:var(--red600)}
+.hours-dialog .form-actions{position:static;margin:24px 0 0;padding:0}
+.hours-dialog .form-actions .btn{flex:1}
+
+/* 근무 달력: 월~금 + 주 합계 열 */
+.hours-cal-head{display:flex;align-items:center;gap:4px;padding:16px 24px 4px 12px}
+.hours-cal-head .week-controls{gap:4px}
+.hours-cal-head .week-controls strong{min-width:0;font-size:20px;font-weight:700;color:var(--ink)}
+.hours-cal-head .icon-btn{background:none;color:var(--grey700)}
+@media(hover:hover){.hours-cal-head .icon-btn:not(:disabled):hover{background:var(--grey100)}}
+.hours-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) 64px;padding:4px 16px 8px;font-variant-numeric:tabular-nums}
+.hours-dh{padding:8px 0;text-align:center;font-size:13px;color:var(--text-3)}
+.hours-day,.hours-wk{min-height:84px;padding:10px 4px 12px;border-top:1px solid var(--grey100);text-align:center}
+.hours-date{display:inline-grid;place-items:center;min-width:28px;height:28px;border-radius:14px;font-size:15px;font-weight:600}
+.hours-day.is-out .hours-date,.hours-day.is-na .hours-date{color:var(--grey400)}
+.hours-day.is-today .hours-date{background:var(--blue500);color:#fff}
+.hours-h{display:block;margin-top:4px;font-size:15px;font-weight:700}
+.hours-day.is-done .hours-h{color:var(--blue600)}
+.hours-day.is-plan .hours-h{color:var(--grey500)}
+.hours-day.is-bad .hours-h{color:var(--red600)}
+.hours-day.is-out .hours-h{opacity:.5}
+/* 주 합계: 연회색 띠 하나로 이어 달력과 구분한다 */
+.hours-wkh,.hours-wk{background:var(--grey50);border-top-color:var(--grey50)}
+.hours-wkh{border-radius:12px 12px 0 0}
+.hours-wk{display:grid;place-items:center;font-size:15px;font-weight:700;color:var(--text-2)}
+.hours-wk.is-last{border-radius:0 0 12px 12px}
+.hours-wk.is-zero{color:var(--grey400);font-weight:500}
+.hours-wk.is-over{color:var(--red600)}
+.hours-legend{display:flex;flex-wrap:wrap;gap:6px 16px;padding:12px 24px 20px;font-size:13px;color:var(--text-3)}
+
+/* 모바일: 카드 꽉 채움(radius 0), 오른쪽 카드들이 달력 위로 */
+@media(max-width:899px){
+  .list-row.hours-row{padding:0 8px}
+  .hours-back{margin:8px 0 0 12px}
+  .hours-page .page-top{padding:8px 20px 16px}
+  .hours-page .page-top-upper{font-size:19px}
+  .hours-main{grid-template-columns:minmax(0,1fr);gap:12px}
+  .hours-side{order:-1;gap:12px}
+  .hours-page .tds-card{border-radius:0}
+  .hours-card-head{padding:20px 20px 4px}
+  .hours-lim{padding:16px 20px 20px}
+  .hours-rules{padding:8px 20px 20px}
+  .hours-none{padding:20px}
+  .hours-cal-head{padding:12px 12px 4px 8px}
+  .hours-grid{grid-template-columns:repeat(5,minmax(0,1fr)) 48px;padding:4px 8px 8px}
+  .hours-day,.hours-wk{min-height:64px;padding:8px 2px}
+  .hours-date{min-width:26px;height:26px;font-size:14px}
+  .hours-h{font-size:14px}
+  .hours-wk{font-size:13px}
+  .hours-legend{padding:12px 20px 20px}
+}
