@@ -1,9 +1,9 @@
 // 학기당 근무 시간: 시간표 탭 카드(HoursCard)와 개인 근무 기록 화면(WorkHoursPage).
 // 시안 docs/handoff/shift-hours/mockup-record.html의 chart()·untangle()·조정 팝업을 옮겼다. 기간은 서버가 정한다.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, useResource } from "./api";
 import type { User, WorkHours, WorkType } from "./types";
-import { addDays, addMonths, days, monday } from "./dates";
+import { addDays, addMonths, days, monday, today as todayDate } from "./dates";
 import { Card, ListHeader, PageTop } from "./tds";
 import { Form, Icon, Loading, Modal, ResourceError, Stepper, useNotice, value } from "./ui";
 import "./work-hours.css";
@@ -16,7 +16,7 @@ export const WORK_TYPES: Record<WorkType, { who: string; label: string; span: st
   service4: { who: "봉사장학생(4개월)", label: "봉사장학 4개월", span: "근로 기간", total: 320, month: 100, week: 0 },
   service6: { who: "봉사장학생(6개월)", label: "봉사장학 6개월", span: "근로 기간", total: 480, month: 100, week: 0 },
 };
-const DAY_LIMIT = 8;
+export const DAY_LIMIT = 8;
 
 /** 시간 숫자: 정수면 그대로, 아니면 소수 한 자리 (3.5) */
 export const fmt = (h: number) => (Number.isInteger(h) ? String(h) : h.toFixed(1));
@@ -226,14 +226,21 @@ function PriorDialog({ person, onClose, onSaved }: { person: WorkHours; onClose:
   );
 }
 
+/** #hours/{id}: 시간표 탭 안에서 연 근무 기록. 학기 화면의 "학기당 근무 시간" 행에서 들어온다. */
+export function HoursRecord({ user, staffId, backLabel, onBack }: { user: User; staffId: number; backLabel?: string; onBack: () => void }) {
+  const resource = useResource<{ staff: WorkHours[] }>("/work-hours");
+  return <WorkHoursPage user={user} staffId={staffId} resource={resource} today={todayDate()} backLabel={backLabel} onBack={onBack} />;
+}
+
 const dayName = (day: string) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`;
 
 /** 개인 근무 기록 화면 (통계 확인 전용). 조정 시간만 관리자가 고친다. */
-export default function WorkHoursPage({ user, staffId, resource, today, onBack }: {
+export default function WorkHoursPage({ user, staffId, resource, today, backLabel = "시간표", onBack }: {
   user: User;
   staffId: number;
   resource: Resource;
   today: string;
+  backLabel?: string;
   onBack: () => void;
 }) {
   const [month, setMonth] = useState<string>();
@@ -241,7 +248,7 @@ export default function WorkHoursPage({ user, staffId, resource, today, onBack }
   const person = resource.data?.staff.find((entry) => entry.staff_id === staffId);
   const back = (
     <button type="button" className="hours-back" onClick={onBack}>
-      <Icon name="left" />시간표
+      <Icon name="left" />{backLabel}
     </button>
   );
   if (!person)

@@ -27,7 +27,7 @@ export interface Teacher {
 export interface User {
   id: number;
   username: string;
-  role: "admin" | "worker" | "viewer";
+  role: "admin" | "viewer";
   staff_id: number | null;
 }
 export interface Account extends User {
@@ -41,10 +41,44 @@ export interface Shift {
   end: number;
   role: "desk" | "general";
 }
+// GET /holidays, /schedule의 holidays. 날짜당 하나, 기간과 상관없다.
+export interface Holiday {
+  id: number;
+  day: string;
+  name: string;
+}
+// GET /schedule의 notes. 관리자가 적는 날짜별 일정(하루 1개, 20자 이하). 구 백엔드에는 없다.
+export interface DayNote {
+  day: string;
+  text: string;
+}
+export type TermKind = "semester" | "vacation";
+// GET /terms. 날짜는 양끝 포함, 표시 시간대는 자정 기준 분. national_end_date 다음 날부터 국가근로 학생을 넣을 수 없다.
+export interface Term {
+  id: number;
+  name: string;
+  kind: TermKind;
+  start_date: string;
+  end_date: string;
+  national_end_date: string | null;
+  display_start: number;
+  display_end: number;
+}
 export interface Week {
   week: string;
   staff: Staff[];
   shifts: Shift[];
+  holidays?: Holiday[]; // 확정표를 주에 얹은 OriginalWeek에는 없다
+  notes?: DayNote[];
+}
+// GET /schedule?from&to (양끝 포함)
+export interface ShiftRange {
+  from: string;
+  to: string;
+  staff: Staff[];
+  shifts: Shift[];
+  holidays: Holiday[];
+  notes?: DayNote[];
 }
 export interface OriginalWeek extends Week {
   saved: boolean;

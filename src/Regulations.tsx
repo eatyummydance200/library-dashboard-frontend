@@ -35,7 +35,7 @@ const filters = [
   { key: "all", label: "전체" },
 ] as const;
 
-// 관리자만 질문 기록 탭이 있다. 다른 역할은 문서만 본다.
+// 관리자만 질문 기록 탭이 있다. 보기 전용은 문서만 본다.
 export default function Regulations({ user }: { user: User }) {
   const [tab, setTab] = useState<(typeof tabs)[number]["key"]>("doc");
   if (user.role !== "admin") return <Manual user={user} doc={REGULATIONS} />;

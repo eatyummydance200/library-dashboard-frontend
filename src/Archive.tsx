@@ -150,17 +150,12 @@ export default function Archive({ user, month, onLock }: { user: User; month: st
         total={progress.total}
         note={data.draw ? undefined : "아직 담당을 정하지 않았어요"}
       />
-      {!admin && !user.staff_id && (
-        <p className="monthly-note">
-          체크하려면 관리자에게 계정과 근무자 이름을 연결해 달라고 요청해 주세요.
-        </p>
-      )}
       <div className="monthly-groups" role="list" aria-label={`${month} 과월호 담당자와 신문사 완료 상태`}>
         {rows.map((row, index) => {
           const rolling = index >= stopped;
           const names = data.participants;
-          // 권한: 추첨 뒤, 관리자 또는 그 조 담당자만 체크할 수 있다
-          const editable = !!data.draw && (admin || user.staff_id === row.staff_id);
+          // 권한: 추첨 뒤 관리자만 체크할 수 있다(보기 전용은 못 함)
+          const editable = !!data.draw && admin;
           const count = row.tasks.filter((task) => task.completed).length;
           const complete = !!row.tasks.length && count === row.tasks.length;
           return (

@@ -258,8 +258,8 @@ function IssueItem({
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const viewer = user.role === "viewer";
-  const editable = !viewer && !issue.done && (user.role === "admin" || user.id === issue.author_id);
-  const deletable = !viewer && (user.role === "admin" || (!issue.done && user.id === issue.author_id));
+  const editable = !viewer && !issue.done;
+  const deletable = !viewer;
   return (
     <article className={`issue-row${issue.done ? " is-done" : ""}`}>
       <button type="button" className="issue-row-main" aria-expanded={open} onClick={() => setOpen(!open)}>

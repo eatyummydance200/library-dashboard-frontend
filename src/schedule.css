@@ -35,11 +35,11 @@
 .sch-date{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;border-radius:50%}
 .sch-day.is-today .sch-day-head small{color:var(--blue600)}
 .sch-day.is-today .sch-date{background:var(--blue500);color:#fff}
-.sch-axis-ticks{position:relative;height:calc(var(--slot) * 26)}
+.sch-axis-ticks{position:relative;height:calc(var(--slot) * var(--slots,26))}
 .sch-axis-ticks span{position:absolute;right:0;transform:translateY(-50%);font-size:12px;color:var(--text-3)}
 .sch-axis-ticks span:first-child{transform:none}
 .sch-axis-ticks span:last-child{transform:translateY(-100%)}
-.sch-track{position:relative;display:grid;grid-template-columns:repeat(var(--lanes),minmax(0,1fr));grid-template-rows:repeat(26,var(--slot));column-gap:4px;padding:0 4px;border-radius:12px;background:var(--grey50)}
+.sch-track{position:relative;display:grid;grid-template-columns:repeat(var(--lanes),minmax(0,1fr));grid-template-rows:repeat(var(--slots,26),var(--slot));column-gap:4px;padding:0 4px;border-radius:12px;background:var(--grey50)}
 .sch-track.can-add{cursor:copy}
 .sch-empty{position:absolute;top:40%;left:0;right:0;text-align:center;font-size:14px;color:var(--text-3)}
 .sch-now{position:absolute;left:-6px;right:-6px;z-index:4;border-top:2px solid var(--blue500);pointer-events:none}
@@ -53,7 +53,7 @@
 .sch-block.is-changed{outline:1.5px dashed var(--red600);outline-offset:-1.5px}
 .sch-block.is-dim{opacity:.25}
 .sch-block.is-editable{cursor:pointer}
-.sch-block.is-movable{cursor:grab;user-select:none;-webkit-user-select:none}
+.sch-block.is-movable{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .sch-block.is-dragging{z-index:6;cursor:grabbing;box-shadow:0 4px 12px #00000024}
 /* 추가·수정·이동 직후: 파란 테두리가 잠깐 보였다 사라진다 */
 .sch-block.is-flash{animation:sch-flash .5s ease-out}
@@ -72,4 +72,21 @@
   .schedule-workspace .tds-card+.tds-card{border-top:12px solid var(--canvas)}
   .sch-row{display:block}
   .sch-empty-note{padding:16px 20px}
+}
+
+/* 휴일: 회색 칸 + "휴무(이름)". 추가는 막는다(서버도 400) */
+.sch-day.is-holiday .sch-track{background:var(--grey200)}
+.sch-day.is-holiday .sch-track .sch-empty{color:var(--text-2);font-weight:600}
+.sch-day.is-holiday .sch-day-head{color:var(--grey500)}
+
+/* 시간표 머리 버튼 2단: 1단 [월간|주간], 2단 학기·방학·관리. PageLinks의 .sch-actions-break로 시간표 머리만 고른다.
+   관리 메뉴는 PageTop의 .page-top-admin 자리로 옮겨지므로(ui.tsx AdminMenu) 칸을 직접 지정한다. */
+.page-top-actions:has(>.sch-actions-break){display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:8px}
+.sch-actions-break{display:none}
+.page-top-actions:has(>.sch-actions-break)>.tds-segmented{grid-row:1;grid-column:1/-1;justify-self:start}
+.page-top-actions:has(>.sch-actions-break)>:is(.page-top-admin,.admin-menu){grid-row:2;grid-column:3}
+.page-top-actions>.sch-page-link{grid-row:2}
+@media(min-width:900px){
+  .page-top-actions:has(>.sch-actions-break){justify-content:end}
+  .page-top-actions:has(>.sch-actions-break)>.tds-segmented{justify-self:end}
 }

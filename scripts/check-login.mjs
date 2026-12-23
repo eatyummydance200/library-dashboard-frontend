@@ -22,8 +22,10 @@ try {
   const more = (role) => renderToStaticMarkup(createElement(More, {
     user: { id: 1, username: "serial", role }, open() {}, dialog() {}, logout: async () => {},
   }));
-  for (const text of ["인적관리", "매뉴얼", "비밀번호 변경", "로그아웃", "공용 계정"])
-    assert.match(more("worker"), new RegExp(text));
+  for (const text of ["인적관리", "매뉴얼", "비밀번호 변경", "로그아웃", "관리자 계정"])
+    assert.match(more("admin"), new RegExp(text));
+  assert.match(more("viewer"), /보기 전용 계정/);
+  assert.doesNotMatch(more("admin"), /공용 계정/);
   const viewer = more("viewer");
   assert.match(viewer, /매뉴얼/);
   assert.match(viewer, /로그아웃/);
