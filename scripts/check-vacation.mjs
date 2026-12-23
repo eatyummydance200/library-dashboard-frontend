@@ -8,7 +8,7 @@ const server = await createServer({ server: { middlewareMode: true, hmr: false }
 try {
   const rules = await server.ssrLoadModule("/src/vacationRules.ts");
   const { termWeeks, dayState, blockedReason, warnings, warningText, warningsOn, vacationSummary, pickVacation, longDay } = rules;
-  const { monthWeeks, monthRange, monthDates, monthDefaultDay, monthLabel, termOf, displayOf, autoNotes, noteLine, rangeWarnings, blockedOn, NOTE_LIMIT, shortName } = rules;
+  const { monthWeeks, monthRange, monthDates, monthDefaultDay, monthLabel, termOf, displayOf, autoNotes, noteLine, cellNote, rangeWarnings, blockedOn, NOTE_LIMIT, shortName } = rules;
   const { VacationBoard, VacationEmpty } = await server.ssrLoadModule("/src/Vacation.tsx");
   const { MonthBoard, NoteEditor } = await server.ssrLoadModule("/src/ScheduleMonth.tsx");
   const { default: Schedule, SemesterBoard, DayTrack, copyNotice, useShiftDrag } = await server.ssrLoadModule("/src/Schedule.tsx");
@@ -162,6 +162,10 @@ try {
   assert.equal(noteLine("2027-02-26", both, holidays, "서가 점검"), "국가근로 종료 · 2026 겨울방학 끝 · 서가 점검");
   assert.equal(noteLine("2027-03-02", both, holidays, " 서가 점검 "), "서가 점검");
   assert.equal(noteLine("2027-03-02", [], [], null), "");
+  // 칸에는 기간 이름의 연도만 빼고 보여준다(관리자 일정의 연도는 그대로)
+  assert.equal(cellNote("국가근로 종료 · 2026 겨울방학 끝 · 서가 점검"), "국가근로 종료 · 겨울방학 끝 · 서가 점검");
+  assert.equal(cellNote("2026 2학기 끝"), "2학기 끝");
+  assert.equal(cellNote("2026 신간 정리"), "2026 신간 정리");
   assert.equal(NOTE_LIMIT, 20);
   assert.equal(termOf("2027-03-02", both), null);
   assert.equal(termOf("2026-12-21", both).id, 1);
@@ -216,15 +220,19 @@ try {
   assert.match(monthAdmin, /<span class="vac-cell is-outside" aria-hidden="true"><span class="vac-cell-top"><strong>11\.30<\/strong><\/span><\/span>/);
   assert.match(monthAdmin, /<span class="vac-cell is-outside" aria-hidden="true"><span class="vac-cell-top"><strong>1\.01<\/strong>/);
   // 학기 날짜(12/21)는 회색이 아니고 근무·일정이 보인다. 기간 밖 회색 처리 없음
-  assert.match(monthAdmin, /<button type="button" class="vac-cell" aria-pressed="false" aria-label="12월 21일\(월\) · 2026 2학기 끝 · 근무 김가"><span class="vac-cell-top"><strong>21<\/strong><\/span><span class="vac-note" title="2026 2학기 끝" aria-hidden="true">2026 2학기 끝<\/span><span class="vac-names" aria-hidden="true"><span class="vac-name">김가<\/span><\/span><\/button>/);
-  assert.match(monthAdmin, /class="vac-cell is-selected is-today" aria-pressed="true" aria-label="12월 22일\(화\) 오늘 · 2026 겨울방학 시작 · 근무 김가, 이나"[\s\S]*?vac-note[^>]*>2026 겨울방학 시작<\/span><span class="vac-names" aria-hidden="true"><span class="vac-name">김가<\/span><span class="vac-name">이나<\/span>/);
+  assert.match(monthAdmin, /<button type="button" class="vac-cell is-past" aria-pressed="false" aria-label="12월 21일\(월\) · 2026 2학기 끝 · 근무 김가"><span class="vac-cell-top"><strong>21<\/strong><span class="vac-note" title="2026 2학기 끝" aria-hidden="true">2학기 끝<\/span><\/span><span class="vac-names" aria-hidden="true"><span class="vac-name">김가<\/span><\/span><\/button>/);
+  assert.match(monthAdmin, /class="vac-cell is-selected is-today" aria-pressed="true" aria-label="12월 22일\(화\) 오늘 · 2026 겨울방학 시작 · 근무 김가, 이나"[\s\S]*?vac-note" title="2026 겨울방학 시작"[^>]*>겨울방학 시작<\/span><\/span><span class="vac-names" aria-hidden="true"><span class="vac-name">김가<\/span><span class="vac-name">이나<\/span>/);
   assert.match(monthAdmin, /aria-label="12월 24일\(목\) · 서가 점검 · 근무 박다"[\s\S]*?class="vac-note" title="서가 점검"/);
   // 휴일: 회색 + 휴일 이름 일정, 남은 근무는 경고(칸에는 인원 대신 경고 수만)
-  assert.match(monthAdmin, /class="vac-cell is-closed is-warn" aria-pressed="false" aria-label="12월 25일\(금\) · 성탄절 · 근무 이나 · 경고 1개"><span class="vac-cell-top"><strong>25<\/strong><span class="vac-tag" aria-hidden="true">경고 1<\/span><\/span><span class="vac-note" title="성탄절"/);
+  assert.match(monthAdmin, /class="vac-cell is-closed is-warn" aria-pressed="false" aria-label="12월 25일\(금\) · 성탄절 · 근무 이나 · 경고 1개"><span class="vac-cell-top"><strong>25<\/strong><span class="vac-tag" aria-hidden="true">경고 1<\/span><span class="vac-note" title="성탄절"/);
+  // 지난 날(회색 블록)은 오늘 전까지만: 12/1~21 평일 15일
+  assert.equal((monthAdmin.match(/class="vac-cell[^"]* is-past"/g) ?? []).length, 15);
+  assert.doesNotMatch(monthAdmin, /is-today[^"]* is-past/);
   assert.equal((monthAdmin.match(/class="vac-tag"/g) ?? []).length, 1);
   assert.equal((monthAdmin.match(/is-closed/g) ?? []).length, 1);
-  // 하루 패널: 기간 이름만(고른 날 문구 없음), 근무 시간 합(인원 없음), 그날 기간의 표시 시간대(방학 9~17시 = 16칸), 일정 전체, 관리자 일정 추가
-  assert.match(monthAdmin, /<div class="vac-day-head"><span class="vac-day-upper">2026 겨울방학<\/span><h2 id="month-day-title">12월 22일\(화\)<\/h2><span class="vac-day-sum">근무 7시간<\/span><\/div>/);
+  // 하루 패널: 기간 이름만(고른 날 문구 없음), 근무 시간 합·인원 없음, 그날 기간의 표시 시간대(방학 9~17시 = 16칸), 일정 전체, 관리자 일정 추가
+  assert.match(monthAdmin, /<div class="vac-day-head"><span class="vac-day-upper">2026 겨울방학<\/span><h2 id="month-day-title">12월 22일\(화\)<\/h2><\/div>/);
+  assert.doesNotMatch(monthAdmin, /근무 \d+(\.\d)?시간/);
   assert.match(monthAdmin, /list-row vac-note-row[\s\S]*?list-row-title">일정<\/span><span class="list-row-sub">2026 겨울방학 시작<\/span>[\s\S]*?class="text-btn">일정 추가<\/button>/);
   assert.match(monthAdmin, /sch-board is-single vac-board" style="--slots:16"/);
   assert.match(monthAdmin, /sch-track can-add/);
@@ -255,10 +263,9 @@ try {
   assert.match(monthViewer, /list-row-title">일정</);
   // 2월: 국가근로 종료 후 날짜는 테두리 + 매일 일정, 긴 일정은 title에 전체(칸에서는 말줄임)
   const feb = month("admin", { monthKey: "2027-02", selected: "2027-02-26", today: "2027-02-26", data: { from: "2027-02-01", to: "2027-02-26", staff, shifts: [], holidays: [], notes: [{ day: "2027-02-26", text: "서가 점검" }] } });
-  assert.match(feb, /class="vac-cell" aria-pressed="false" aria-label="2월 12일\(금\)"/);
-  assert.match(feb, /class="vac-cell is-ended" aria-pressed="false" aria-label="2월 15일\(월\) · 국가근로 종료"[\s\S]*?class="vac-note" title="국가근로 종료"/);
-  assert.match(feb, /<span class="vac-day-sum">근무 없음<\/span>/);
-  assert.match(feb, /class="vac-note" title="국가근로 종료 · 2026 겨울방학 끝 · 서가 점검" aria-hidden="true">국가근로 종료 · 2026 겨울방학 끝 · 서가 점검<\/span>/);
+  assert.match(feb, /class="vac-cell is-past" aria-pressed="false" aria-label="2월 12일\(금\)"/);
+  assert.match(feb, /class="vac-cell is-ended is-past" aria-pressed="false" aria-label="2월 15일\(월\) · 국가근로 종료"[\s\S]*?class="vac-note" title="국가근로 종료"/);
+  assert.match(feb, /class="vac-note" title="국가근로 종료 · 2026 겨울방학 끝 · 서가 점검" aria-hidden="true">국가근로 종료 · 겨울방학 끝 · 서가 점검<\/span>/);
   assert.match(feb, /list-row-sub">국가근로 종료 · 2026 겨울방학 끝 · 서가 점검</);
   // 등록된 기간이 없어도 달력이 동작한다: 회색 없음, 09~22시, 일정 없음
   const bare = month("admin", { monthKey: "2027-03", selected: "2027-03-02", today: "2027-03-02", termList: [], data: { from: "2027-03-01", to: "2027-04-02", staff, shifts: [shift(3, "2027-03-02", 540, 600)], holidays: [] } });

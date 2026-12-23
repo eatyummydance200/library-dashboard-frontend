@@ -10,31 +10,35 @@
 
 /* ---------- 달력 칸 (월간 시간표) ---------- */
 .vac-scroll{overflow-x:auto;padding:4px 24px 16px}
-.vac-cal{display:flex;flex-direction:column;gap:6px;min-width:600px}
-.vac-cal-row{display:grid;grid-template-columns:52px repeat(5,minmax(0,1fr));gap:6px}
-.vac-dh{padding-left:8px;font-size:13px;font-weight:600;color:var(--text-3)}
-.vac-week{padding-top:8px;font-size:13px;font-weight:700;color:var(--text-3)}
-.vac-cell{display:flex;flex-direction:column;gap:6px;min-width:0;min-height:76px;padding:8px;border-radius:12px;background:var(--grey50);color:var(--ink);text-align:left;font-variant-numeric:tabular-nums}
-.vac-cell-top{display:flex;align-items:baseline;justify-content:space-between;gap:4px;min-width:0}
-.vac-cell-top strong{font-size:14px;font-weight:700}
-.vac-tag{min-width:0;font-size:12px;font-weight:600;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vac-names{display:flex;flex-wrap:wrap;gap:2px 8px}
-/* 이름표: 서비스 파란 면 하나, 글자는 검정. 근무자별 색 없음 */
-.vac-name{color:var(--ink);font-size:12px;font-weight:700;white-space:nowrap}
+.vac-cal{display:flex;flex-direction:column;min-width:600px}
+.vac-cal-row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+/* 칸마다 면을 깔지 않고 주 사이에 줄만 긋는다. 면은 이름 블록에만 */
+.vac-cal-row+.vac-cal-row{margin-top:6px;padding-top:6px;border-top:1px solid var(--grey200)}
+.vac-dh{padding-left:8px;font-size:14px;font-weight:600;color:var(--text-3)}
+.vac-cell{display:flex;flex-direction:column;gap:2px;min-width:0;min-height:104px;padding:8px 6px;border-radius:14px;color:var(--ink);text-align:left;font-variant-numeric:tabular-nums}
+.vac-cell-top{display:flex;align-items:center;gap:4px;min-width:0;padding:0 2px;line-height:26px;color:var(--text-3)}
+.vac-cell-top strong{flex-shrink:0;font-size:14px;font-weight:600}
+.vac-tag{flex-shrink:0;font-size:12px;font-weight:600;white-space:nowrap}
+.vac-note{min-width:0;margin-left:auto;font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 이름 블록: 한 줄에 세 명. 근무자별 색 없이 지난 날 회색, 남은 날 파랑(blue50과 blue100 사이), 오늘은 진한 파랑 */
+.vac-names{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.vac-name{height:28px;padding:0 2px;border-radius:8px;background:#d9ebff;font-size:14px;font-weight:700;line-height:28px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vac-cell.is-past .vac-name{background:var(--grey100)}
+.vac-cell.is-today .vac-name:not(.is-dim){background:var(--blue600);color:#fff}
 .vac-name.is-dim{opacity:.25}
-.vac-cell.is-closed{background:var(--grey200)}
+.vac-cell.is-selected .vac-cell-top{color:var(--text-2)}
+.vac-cell.is-closed .vac-cell-top{color:var(--red600)}
 .vac-cell.is-ended{box-shadow:inset 0 0 0 1.5px var(--grey300)}
-.vac-cell.is-today .vac-cell-top strong{color:var(--blue600)}
+.vac-cell.is-today .vac-cell-top strong{min-width:26px;margin-left:-3px;border-radius:13px;background:var(--blue600);color:#fff;text-align:center}
 .vac-cell.is-warn .vac-tag{color:var(--red600)}
 .vac-cell.is-selected{box-shadow:inset 0 0 0 2px var(--blue500)}
 .vac-cell:focus-visible{outline:none;box-shadow:0 0 0 1px #8ac0ff,0 0 0 3px #b8d9ff}
-@media(hover:hover){.vac-cell:not(.is-selected):hover{background:var(--grey100)}.vac-cell.is-closed:hover{background:var(--grey300)}.vac-cell.is-outside:hover{background:none}}
+@media(hover:hover){.vac-cell:not(.is-outside,.is-selected):hover{background:var(--grey50)}}
 
 /* ---------- 하루 패널 ---------- */
 .vac-day-head{display:flex;flex-direction:column;gap:2px;padding:20px 24px 8px}
 .vac-day-upper{font-size:14px;color:var(--text-3)}
 .vac-day-head h2{font-size:22px;font-weight:700;color:var(--ink);scroll-margin-top:16px}
-.vac-day-sum{font-size:15px;color:var(--text-2);font-variant-numeric:tabular-nums}
 .vac-board.is-single{padding:8px 24px 12px}
 /* 방학 근무는 대기(general)로 저장되지만 블록은 데스크와 같은 파란 면으로 보인다 */
 .vac-board .sch-block{background:var(--blue50)}
@@ -80,12 +84,7 @@
   .vac-table-wrap{padding:0 20px 12px}
 }
 
-/* ---------- 월간 시간표 (ScheduleMonth.tsx): 주차 열 없이 월~금, 다른 달 날짜는 흐리게, 칸 안 한 줄 일정 ---------- */
-.vac-cal.is-month .vac-cal-row{grid-template-columns:repeat(5,minmax(0,1fr))}
-/* 월간 칸은 세로로 길게(데스크톱은 오른쪽 하루 패널 높이에 가깝게) */
-.vac-cal.is-month .vac-cell{min-height:96px}
-@media(min-width:900px){.vac-cal.is-month .vac-cell{min-height:128px}}
-.vac-cell.is-outside{background:none;color:var(--grey400)}
+/* ---------- 월간 시간표 (ScheduleMonth.tsx): 다른 달 날짜는 흐리게 ---------- */
+.vac-cell.is-outside .vac-cell-top{color:var(--grey400)}
 .vac-cell.is-outside .vac-cell-top strong{font-weight:500}
-.vac-note{display:block;min-width:0;font-size:12px;font-weight:600;line-height:1.4;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vac-note-row .list-row-right .text-btn{font-size:15px}
