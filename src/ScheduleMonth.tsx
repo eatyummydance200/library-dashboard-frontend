@@ -145,10 +145,6 @@ export function MonthBoard({ user, month, selected, today, range, terms, work, o
       onMove: (event, shift) => drag.startMove(event, find(shift)),
     } satisfies Editing : {}),
   } : {};
-  // 근무 추가 창의 날짜 칩: 그 달 평일 중 휴일이 아닌 날, 달력 행별로 묶는다
-  const openDates = weeks.flatMap((week, index) => week
-    .filter((date) => date.startsWith(month) && !holidayOf(date))
-    .map((day) => ({ day, week: `${index + 1}주` })));
 
   return (
     <section className="view schedule-workspace vac-page" aria-label="월간 시간표">
@@ -304,7 +300,6 @@ export function MonthBoard({ user, month, selected, today, range, terms, work, o
           shift={editor.shift}
           draft={editor.draft}
           vacation={{
-            dates: openDates,
             blocked: (person, day) => blockedOn(person, day, termList, holidays),
             from: displayStart,
             to: displayEnd,

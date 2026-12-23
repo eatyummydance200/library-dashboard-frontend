@@ -11,7 +11,7 @@ try {
   const { monthWeeks, monthRange, monthDates, monthDefaultDay, monthLabel, termOf, displayOf, autoNotes, noteLine, cellNote, rangeWarnings, blockedOn, NOTE_LIMIT, shortName } = rules;
   const { VacationBoard, VacationEmpty } = await server.ssrLoadModule("/src/Vacation.tsx");
   const { MonthBoard, NoteEditor } = await server.ssrLoadModule("/src/ScheduleMonth.tsx");
-  const { default: Schedule, SemesterBoard, DayTrack, copyNotice, useShiftDrag } = await server.ssrLoadModule("/src/Schedule.tsx");
+  const { default: Schedule, SemesterBoard, DayTrack, ShiftEditor, copyNotice, useShiftDrag } = await server.ssrLoadModule("/src/Schedule.tsx");
   const { NoticeContext } = await server.ssrLoadModule("/src/ui.tsx");
   const { readSubHash, subHashOf } = await server.ssrLoadModule("/src/App.tsx");
   const { default: More } = await server.ssrLoadModule("/src/More.tsx");
@@ -275,6 +275,20 @@ try {
   assert.match(bare, /list-row-sub">없음</);
   assert.match(bare, /--slots:26/);
   assert.match(bare, /aria-label="박다 · 09:00–10:00 · 대기 · 근무 수정"/);
+
+  // 근무 추가 창: 주간과 같이 날짜 칸 하나만(주차별 날짜 버튼 없음). 국가근로 종료 뒤에는 국가근로 학생만 막고, 휴일은 저장할 때 막는다
+  const adding = (day, vacation) => renderToStaticMarkup(createElement(ShiftEditor, {
+    week: { week: day, staff, shifts: [] }, draft: { day, start: 540, end: 600 }, vacation, onClose() {}, onSaved: async () => {},
+  }));
+  const dateField = (markup) => markup.match(/<label[^>]*>날짜[\s\S]*?<\/label>/)?.[0];
+  const monthRules = { blocked: (person, day) => blockedOn(person, day, both, holidays), from: 540, to: 1020 };
+  const monthAdd = adding("2026-12-22", monthRules);
+  assert.match(dateField(monthAdd), /<input type="date" required="" name="day" value="2026-12-22"\/>/);
+  assert.equal(dateField(monthAdd), dateField(adding("2026-12-22")));
+  assert.doesNotMatch(monthAdd, /type="checkbox"|\d주|여러 날/);
+  assert.doesNotMatch(monthAdd, /disabled=""/);
+  assert.equal((adding("2027-02-15", monthRules).match(/<option[^>]*disabled=""[^>]*>[^<]*\(국가근로 종료\)/g) ?? []).length, staff.filter((person) => person.active && person.work_type === "national").length);
+  assert.doesNotMatch(adding("2026-12-25", monthRules), /disabled=""/);
 
   // 일정 편집 창: 20자 제한, 글자 수, 있으면 삭제
   const noteEdit = renderToStaticMarkup(createElement(NoteEditor, { day: "2026-12-24", text: "서가 점검", onClose() {}, onSaved: async () => {} }));

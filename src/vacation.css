@@ -64,12 +64,6 @@
 .vac-table .is-over{color:var(--red600)}
 .vac-table .is-none{color:var(--grey500)}
 
-/* ---------- 근무 추가: 여러 날짜 칩 ---------- */
-.vac-dates>div{align-items:center;gap:6px;margin-bottom:6px}
-.vac-dates label{padding:0 12px;font-size:14px}
-.vac-dates-week{flex:0 0 48px;font-size:13px;font-weight:600;color:var(--text-3)}
-.vac-editor .inline-error{white-space:pre-line}
-
 /* ---------- 기간·휴일 관리 ---------- */
 .terms-page .list-header-tail .text-btn{font-size:15px}
 

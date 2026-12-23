@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
-import { api, message, useResource } from "./api";
+import { api, useResource } from "./api";
 import type { ConfirmedShift, ConfirmedTable, OriginalWeek, Shift, Staff, Term, User, Week, WeeklyHours, WorkHours } from "./types";
 import {
   addDays,
@@ -852,17 +852,15 @@ export function TimeSelect({ name, label, initial, min, max }: { name: string; l
     </div>
   );
 }
-// 월간 시간표에서 쓰는 추가 옵션. 새 근무는 dates 중 여러 날짜를 골라 같은 시간으로 넣는다(week는 날짜 묶음 이름).
+// 월간 시간표에서 쓰는 추가 옵션. 날짜는 주간표와 같이 하나만 고른다.
 // blocked가 이유를 돌려주는 날은 그 사람을 넣지 않는다. showRole이 없으면(방학 날짜) 역할은 숨기고 새 근무는 대기(general)로
 // 저장한다(기존 데스크 근무는 역할 유지). from~to는 그날 기간의 표시 시간대로, 기본 시작 시각에 쓴다.
 export type VacationEditing = {
-  dates: { day: string; week: string }[];
   blocked: (person: Staff, day: string) => string | null;
   from: number;
   to: number;
   showRole?: boolean;
 };
-type Failure = { day: string; reason: string };
 export function ShiftEditor({
   week,
   shift,
@@ -881,55 +879,18 @@ export function ShiftEditor({
   onSaved: () => Promise<void>;
 }) {
   const notice = useNotice();
-  const first = shift?.day ?? draft?.day ?? vacation?.dates[0]?.day ?? week.week;
-  const [chosen, setChosen] = useState<string[]>([first]);
-  const multiple = !!vacation && !shift;
-  const reasonFor = (person: Staff) => {
-    if (!vacation) return null;
-    const reasons = chosen.map((day) => vacation.blocked(person, day));
-    return reasons.length && reasons.every(Boolean) ? reasons[0] : null;
-  };
+  const [date, setDate] = useState(shift?.day ?? draft?.day ?? week.week);
+  // 휴일처럼 누구도 넣을 수 없는 날은 고를 수는 있게 두고, 저장할 때 이유를 보여준다
+  const nationalEnded = (person: Staff) => !!date && !!vacation?.blocked(person, date)?.startsWith("국가근로");
   // 되돌리기: 확정표는 연 시점의 표 전체를, 주간표 수정은 수정 전 값을 다시 저장한다. 주간표 새 근무 추가는 새 id를 몰라 되돌리기가 없다.
   const undo = (save: () => Promise<unknown>) => async () => { await save(); await onSaved(); };
   const undoConfirmed = undo(() => api("/schedule/original", "PUT", { shifts: week.shifts.map(toConfirmed) }));
   const from = vacation?.from ?? 540;
-  const weeks = vacation ? [...new Set(vacation.dates.map((entry) => entry.week))] : [];
-  // 여러 날짜: 날짜마다 순서대로 저장하고, 못 넣은 날짜와 이유를 모은다. 넣은 날짜는 선택에서 빠진다.
-  async function saveMany(entry: { staff_id: number; start: number; end: number; role: string }) {
-    const person = week.staff.find((item) => item.id === entry.staff_id)!;
-    const failures: Failure[] = [];
-    let saved = 0;
-    for (const day of [...chosen].sort()) {
-      const reason = vacation!.blocked(person, day)
-        ?? (overlaps(week.shifts, { ...entry, day }) ? "같은 사람의 근무 시간이 겹칩니다." : null);
-      if (reason) {
-        failures.push({ day, reason });
-        continue;
-      }
-      try {
-        await api("/shifts", "POST", { ...entry, day });
-        saved++;
-      } catch (error) {
-        failures.push({ day, reason: message(error) });
-      }
-    }
-    if (saved) await onSaved();
-    if (failures.length) {
-      setChosen(failures.map((failure) => failure.day));
-      throw new Error([
-        saved ? `근무 ${saved}개는 저장했고, 아래 날짜는 넣지 못했어요.` : "아래 날짜에 넣지 못했어요.",
-        ...failures.map((failure) => `${shortDay(failure.day)}: ${failure.reason}`),
-      ].join("\n"));
-    }
-    onClose();
-    notice(`근무 ${saved}개를 저장했어요.`);
-  }
   return (
-    <Modal title={confirmed ? (shift ? "확정 근무 수정" : "확정 근무 추가") : shift ? "근무 수정" : "근무 추가"} className={vacation ? "vac-editor" : ""} onClose={onClose}>
+    <Modal title={confirmed ? (shift ? "확정 근무 수정" : "확정 근무 추가") : shift ? "근무 수정" : "근무 추가"} onClose={onClose}>
       <Form
         onClose={onClose}
         submit="저장하기"
-        disabled={multiple && !chosen.length}
         onSave={async (form) => {
           const entry = {
             staff_id: numeric(form, "staff_id"),
@@ -938,10 +899,11 @@ export function ShiftEditor({
             role: value(form, "role"),
           };
           if (entry.end <= entry.start) throw new Error("종료 시각은 시작 시각보다 늦어야 해요.");
-          if (multiple) return saveMany(entry);
           const day = confirmed ? addDays(week.week, numeric(form, "weekday") - 1) : value(form, "day");
           const person = week.staff.find((item) => item.id === entry.staff_id);
-          const blocked = vacation && person && vacation.blocked(person, day);
+          // 날짜를 바꿔 고를 수 없게 된 근무자는 폼 값에서 빠진다
+          if (!person) throw new Error("이 날짜에 넣을 수 있는 근무자를 골라 주세요.");
+          const blocked = vacation?.blocked(person, day);
           if (blocked) throw new Error(blocked);
           if (overlaps(week.shifts, { ...entry, day }, shift?.id)) throw new Error("같은 사람의 근무 시간이 겹칩니다.");
           if (confirmed) {
@@ -960,32 +922,9 @@ export function ShiftEditor({
               {days.map((day, index) => <option key={day} value={index + 1}>{day}요일</option>)}
             </select>
           </Field>
-        ) : multiple ? (
-          <fieldset className="field choice-chips vac-dates">
-            <legend>날짜 (여러 날 고르면 같은 시간으로 넣어요)</legend>
-            {weeks.map((number) => (
-              <div key={number} role="group" aria-label={number}>
-                <span className="vac-dates-week" aria-hidden="true">{number}</span>
-                {vacation!.dates.filter((entry) => entry.week === number).map(({ day }) => (
-                  <label key={day}>
-                    <input
-                      type="checkbox"
-                      checked={chosen.includes(day)}
-                      onChange={() => setChosen(chosen.includes(day) ? chosen.filter((item) => item !== day) : [...chosen, day])}
-                    />
-                    {shortDay(day)} {days[weekdayOf(day) - 1]}
-                  </label>
-                ))}
-              </div>
-            ))}
-          </fieldset>
         ) : (
           <Field label="날짜">
-            {vacation ? (
-              <input name="day" type="date" required value={chosen[0] ?? ""} onChange={(event) => setChosen([event.target.value])} />
-            ) : (
-              <input name="day" type="date" required defaultValue={first} />
-            )}
+            <input name="day" type="date" required value={date} onChange={(event) => setDate(event.target.value)} />
           </Field>
         )}
         <Field label="근무자">
@@ -995,12 +934,12 @@ export function ShiftEditor({
                 (person) => person.active || person.id === shift?.staff_id,
               )
               .map((person) => {
-                const reason = reasonFor(person);
+                const ended = nationalEnded(person);
                 return (
-                  <option key={person.id} value={person.id} disabled={!!reason}>
+                  <option key={person.id} value={person.id} disabled={ended}>
                     {person.name}
                     {!person.active && " (비활성)"}
-                    {reason && ` (${reason.startsWith("국가근로") ? "국가근로 종료" : "넣을 수 없음"})`}
+                    {ended && " (국가근로 종료)"}
                   </option>
                 );
               })}
