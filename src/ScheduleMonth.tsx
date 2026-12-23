@@ -11,11 +11,11 @@ import { Card, ListRow, PageTop } from "./tds";
 import { Action, AdminMenu, Field, Form, Icon, Loading, Modal, ResourceError, useMobile, useNotice, value } from "./ui";
 import { DayTrack, ModeSwitch, PageLinks, PersonFilter, ShiftEditor, TimeAxis, useAutoRefresh, useFlash, useShiftDrag } from "./Schedule";
 import type { Draft, Editing, SchedulePage, ScheduleMode } from "./Schedule";
-import { fmt } from "./WorkHours";
 import {
   NOTE_LIMIT,
   autoNotes,
   blockedOn,
+  cellNote,
   displayOf,
   longDay,
   monthDefaultDay,
@@ -107,7 +107,6 @@ export function MonthBoard({ user, month, selected, today, range, terms, work, o
   const savedDay = shifts.filter((shift) => shift.day === selected);
   const dayWarnings = warningsOn(list, selected);
   const violating = new Set(dayWarnings.flatMap((warning) => "shift_id" in warning && warning.kind !== "period-ended" ? [warning.shift_id] : []));
-  const total = savedDay.reduce((sum, shift) => sum + shift.end - shift.start, 0) / 60;
   const [displayStart, displayEnd] = displayOf(selected, termList);
   // 표시 시간대 밖 근무가 있으면 그만큼 늘려서 숨기지 않는다(끄는 중에 눈금이 바뀌지 않게 저장된 근무로 잰다)
   const from = Math.min(displayStart, ...savedDay.map((shift) => shift.start));
@@ -186,7 +185,7 @@ export function MonthBoard({ user, month, selected, today, range, terms, work, o
               <ResourceError error={range.error} retry={range.refresh} />
               <ResourceError error={terms.error} retry={terms.refresh} />
               <div className="vac-scroll">
-                <div className="vac-cal is-month" role="group" aria-label={`${monthLabel(month)} 달력. 날짜를 누르면 그날을 ${mobile ? "아래에" : "오른쪽에"} 보여줘요`}>
+                <div className="vac-cal" role="group" aria-label={`${monthLabel(month)} 달력. 날짜를 누르면 그날을 ${mobile ? "아래에" : "오른쪽에"} 보여줘요`}>
                   <div className="vac-cal-row" aria-hidden="true">
                     {["월", "화", "수", "목", "금"].map((name) => <span key={name} className="vac-dh">{name}</span>)}
                   </div>
@@ -206,6 +205,7 @@ export function MonthBoard({ user, month, selected, today, range, terms, work, o
                         if (nationalEnded) cls.push("is-ended");
                         if (date === selected) cls.push("is-selected");
                         if (date === today) cls.push("is-today");
+                        if (date < today) cls.push("is-past");
                         if (warn) cls.push("is-warn");
                         return (
                           <button
@@ -219,8 +219,8 @@ export function MonthBoard({ user, month, selected, today, range, terms, work, o
                             <span className="vac-cell-top">
                               <strong>{Number(date.slice(8))}</strong>
                               {!!warn && <span className="vac-tag" aria-hidden="true">경고 {warn}</span>}
+                              {line && <span className="vac-note" title={line} aria-hidden="true">{cellNote(line)}</span>}
                             </span>
-                            {line && <span className="vac-note" title={line} aria-hidden="true">{line}</span>}
                             {!!names.length && (
                               <span className="vac-names" aria-hidden="true">
                                 {names.map((id) => <span key={id} className={`vac-name${dimmed(id) ? " is-dim" : ""}`}>{shortName(nameOf(staff, id))}</span>)}
@@ -242,7 +242,6 @@ export function MonthBoard({ user, month, selected, today, range, terms, work, o
           <div className="vac-day-head">
             {term && <span className="vac-day-upper">{term.name}</span>}
             <h2 id="month-day-title">{longDay(selected)}</h2>
-            <span className="vac-day-sum">{savedDay.length ? `근무 ${fmt(total)}시간` : "근무 없음"}</span>
           </div>
           {!data ? (
             <Loading error={range.error} retry={range.refresh} />

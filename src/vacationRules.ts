@@ -230,6 +230,10 @@ export function autoNotes(date: string, terms: Term[], holidays: Holiday[]) {
 export function noteLine(date: string, terms: Term[], holidays: Holiday[], memo?: string | null) {
   return [...autoNotes(date, terms, holidays), memo?.trim() ?? ""].filter(Boolean).join(" · ");
 }
+/** 날짜 옆 좁은 자리에 쓰는 일정: 기간 이름의 연도를 뺀다("2026 겨울방학 시작" → "겨울방학 시작"). 전체는 title과 하루 패널에 있다 */
+export function cellNote(line: string) {
+  return line.replace(/\d{4} (?=(?:1학기|2학기|여름방학|겨울방학) (?:시작|끝))/g, "");
+}
 
 // 기간 밖 날짜에 쓰는 가짜 기간(국가근로 종료 없음). 경고 계산에만 쓴다
 const outside = (start_date: string, end_date: string): Term => ({
