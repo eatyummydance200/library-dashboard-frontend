@@ -4,7 +4,7 @@ import { Chevron, Divider, ListHeader, ListRow, PageTop } from "./tds";
 import { Icon } from "./ui";
 
 export const roleLabel = (user: User) =>
-  user.role === "admin" ? "관리자 계정" : user.role === "viewer" ? "보기 전용 계정" : "공용 계정";
+  user.role === "admin" ? "관리자 계정" : "보기 전용 계정";
 
 // 모바일 "전체" 화면 (Figma 55086:644). 하단 탭에 없는 화면과 계정·도움 기능을 모은다.
 export default function More({ user, open, dialog, logout }: {

@@ -52,12 +52,9 @@ try {
   assert.match(items[0], /issue-menu[\s\S]*수정[\s\S]*class="danger">삭제/);
   assert.doesNotMatch(done, /수정/);
   assert.match(done, /삭제/);
-  // 근무자: 본인 진행 중 이슈만 메뉴, 남의 이슈는 메뉴 없음
-  const worker = render({ user: { id: 1, role: "worker" } }).split('<article class="issue-row').slice(1);
-  assert.match(worker[0], /issue-menu/);
-  assert.doesNotMatch(worker[1], /issue-menu/);
-  assert.doesNotMatch(worker[2], /issue-menu/);
-  assert.doesNotMatch(worker[3], /issue-menu/);
+  // 관리자: 남이 쓴 이슈에도 모두 메뉴가 있다(본인만 규칙 없음)
+  const others = render({ user: { id: 999, role: "admin" } }).split('<article class="issue-row').slice(1);
+  for (const item of others) assert.match(item, /issue-menu/);
   // 보기 전용: 체크 비활성, 메뉴 없음
   const viewer = render({ user: { id: 1, role: "viewer" } });
   assert.doesNotMatch(viewer, /issue-menu/);
@@ -75,7 +72,7 @@ try {
   assert.match(renderToday(undefined, "admin", "연결 오류"), /연결 오류/);
   assert.match(renderToday(null), /불러오는 중/);
   assert.match(renderToday(null, "admin", "연결 오류"), /연결 오류|다시 시도/);
-  assert.equal((renderToday(data, "worker").match(/type="checkbox"/g) || []).length, 4);
+  assert.equal((renderToday(data, "admin").match(/type="checkbox"/g) || []).length, 4);
   console.log("PASS: issue order, sub line (period/time), category icons, no author, covers, checkbox status, done body visible, menu permissions, daily sections, empty states, errors");
 } finally {
   await server.close();

@@ -40,7 +40,7 @@
   .page-top{padding:8px 16px 20px}
   .page-top-title{font-size:30px}
   /* 회색 바탕 위에서는 한 단계 진한 면 */
-  .page-top .tds-segmented,.page-top .admin-menu:not([open])>summary{background:var(--grey200)}
+  .page-top .tds-segmented,.page-top .admin-menu:not([open])>summary,.page-top-actions>.btn.small{background:var(--grey200)}
 }
 
 /* ---------- Card ---------- */

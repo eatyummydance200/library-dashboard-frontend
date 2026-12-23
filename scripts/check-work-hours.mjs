@@ -76,10 +76,9 @@ try {
   assert.match(admin, /국가근로 근무 기준[\s\S]*<dt>주<\/dt><dd>40시간<\/dd>[\s\S]*<dt>학기<\/dt><dd>400시간<\/dd>/);
   // 조정은 관리자만 버튼(팝업), 나머지는 같은 자리에 글자만
   assert.match(admin, /class="hours-adj-btn" aria-haspopup="dialog"[^>]*><b>88<\/b><span>시간<\/span><\/button>/);
-  const worker = page(nat, "worker");
-  assert.doesNotMatch(worker, /aria-haspopup/);
-  assert.match(worker, /hours-adj-text"><b>88<\/b><span>시간<\/span>/);
-  assert.doesNotMatch(page(nat, "viewer"), /hours-adj-btn/);
+  const viewer = page(nat, "viewer");
+  assert.doesNotMatch(viewer, /aria-haspopup|hours-adj-btn/);
+  assert.match(viewer, /hours-adj-text"><b>88<\/b><span>시간<\/span>/);
 
   // 봉사장학: "근로 기간", 주 한도 "제한 없음", 주 합계 빨강 없음
   const service = page(service4);

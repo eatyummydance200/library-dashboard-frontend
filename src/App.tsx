@@ -16,7 +16,12 @@ import {
   value,
 } from "./ui";
 import Dashboard from "./Dashboard";
-import Schedule from "./Schedule";
+import Schedule, { Semester } from "./Schedule";
+import type { SchedulePage, ScheduleMode } from "./Schedule";
+import ScheduleMonth from "./ScheduleMonth";
+import Vacation from "./Vacation";
+import { HoursRecord } from "./WorkHours";
+import Terms from "./Terms";
 import People from "./People";
 import Issues from "./Issues";
 import Monthly from "./Monthly";
@@ -40,6 +45,25 @@ const secondary = [
   ["regulations", "규정", "check-circle"],
 ] as const;
 export type View = (typeof primary)[number][0] | (typeof secondary)[number][0] | "more";
+type ScheduleState = { mode?: ScheduleMode; page: SchedulePage | null; terms: boolean };
+/**
+ * 시간표 탭 주소 → 화면. (주소 없음) 월간 시간표, #week 주간 시간표, #semester 학기, #vacation 방학, #terms 기간·휴일 관리(관리자).
+ * #terms는 어느 페이지 위에서 열었는지 주소에 없어서, 새로고침하면 시간표 위에서 연다.
+ */
+export function readSubHash(hash: string): ScheduleState | null {
+  const sub = /^#(week|semester|vacation|terms)$/.exec(hash)?.[1];
+  if (!sub) return null;
+  if (sub === "week") return { mode: "week", page: null, terms: false };
+  if (sub === "terms") return { page: null, terms: true };
+  return { page: sub as SchedulePage, terms: false };
+}
+/** 시간표 탭 화면 → 주소 */
+export function subHashOf(mode: ScheduleMode, page: SchedulePage | null, terms: boolean) {
+  if (terms) return "#terms";
+  if (page) return `#${page}`;
+  return mode === "week" ? "#week" : "";
+}
+const PAGE_NAME: Record<SchedulePage, string> = { semester: "학기", vacation: "방학" };
 type IconName = keyof typeof icons;
 export type Dialog = "account" | "password" | "inquiry";
 interface Session {
@@ -264,13 +288,18 @@ function NavRow({ icon, label, sub, tail, current, onClick, quiet, aria }: {
 function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   // #manual/2-1, #regulations/5 같은 섹션 링크로 바로 연다
   const docHash = () => /^#(manual|regulations)(?:\/|$)/.exec(window.location.hash)?.[1] as "manual" | "regulations" | undefined;
-  // #hours/3: 시간표 탭 안에서 3번 근무자의 근무 기록을 연다
+  // #hours/3: 시간표 탭 안에서 3번 근무자의 근무 기록을 연다(학기 페이지 "학기당 근무 시간"의 링크)
   const recordHash = () => {
     const id = /^#hours\/(\d+)$/.exec(window.location.hash)?.[1];
     return id ? Number(id) : null;
   };
+  const initial = readSubHash(window.location.hash);
   const [record, setRecord] = useState(recordHash);
-  const [view, setView] = useState<View>(() => docHash() ?? (recordHash() === null ? "dashboard" : "schedule"));
+  const [mode, setMode] = useState<ScheduleMode>(() => initial?.mode ?? "month");
+  // #hours/{id}는 학기 페이지의 "학기당 근무 시간"에서 연다
+  const [page, setPage] = useState<SchedulePage | null>(() => initial?.page ?? (recordHash() === null ? null : "semester"));
+  const [terms, setTerms] = useState(() => !!initial?.terms);
+  const [view, setView] = useState<View>(() => docHash() ?? (recordHash() === null && !initial ? "dashboard" : "schedule"));
   const fromApp = useRef(false); // 앱 안의 링크로 열었으면 돌아갈 때 history.back()
   const shown = useRef(record);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -303,6 +332,14 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         setView("schedule");
       }
       setRecord(id);
+      const sub = readSubHash(window.location.hash);
+      if (sub) {
+        setView("schedule");
+        if (sub.mode) setMode(sub.mode);
+        // 기간·휴일 관리는 지금 보던 시간표·학기·방학 위에서 연다
+        if (!sub.terms) setPage(sub.page);
+        setTerms(sub.terms);
+      }
     };
     window.addEventListener("hashchange", open);
     return () => window.removeEventListener("hashchange", open);
@@ -345,11 +382,32 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
     fromApp.current = false;
     setRecord(null);
   }
-  // 메뉴로 화면을 바꾸면 근무 기록은 닫는다 (같은 시간표 탭을 눌러도)
+  // 메뉴로 화면을 바꾸면 근무 기록·기간·휴일 관리·학기·방학은 닫는다 (같은 시간표 탭을 눌러도). 월간·주간 선택은 남긴다.
   function go(key: View) {
     closeRecord();
+    setTerms(false);
+    setPage(null);
     setView(key);
   }
+  // 시간표 탭의 하위 화면을 주소와 맞춘다. 다른 탭에서는 주소에서 뺀다.
+  const showTerms = terms && !viewer;
+  useEffect(() => {
+    if (record !== null) return;
+    const wanted = view === "schedule" ? subHashOf(mode, page, showTerms) : "";
+    if (window.location.hash !== wanted && (wanted || readSubHash(window.location.hash)))
+      window.history.replaceState(null, "", window.location.pathname + wanted);
+  }, [view, mode, page, showTerms, record]);
+  const scrollTop = () => window.scrollTo?.(0, 0);
+  const openPage = (next: SchedulePage | null) => {
+    setPage(next);
+    scrollTop();
+  };
+  const openTerms = (open: boolean) => {
+    setTerms(open);
+    scrollTop();
+  };
+  const pageProps = { user, onTerms: () => openTerms(true) };
+  const pageName = page ? PAGE_NAME[page] : "시간표";
   const inMore = view === "more" || view === "people" || view === "manual" || view === "regulations";
   return (
     <div className="shell">
@@ -398,7 +456,19 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             <Dashboard user={user} issues={issues} showIssues={() => setView("issues")} />
           )}
           {view === "schedule" && (
-            <Schedule user={user} record={record} onBack={() => (fromApp.current ? window.history.back() : closeRecord())} />
+            record !== null ? (
+              <HoursRecord user={user} staffId={record} backLabel={pageName} onBack={() => (fromApp.current ? window.history.back() : closeRecord())} />
+            ) : showTerms ? (
+              <Terms user={user} backLabel={pageName} onBack={() => openTerms(false)} />
+            ) : page === "semester" ? (
+              <Semester {...pageProps} onBack={() => openPage(null)} />
+            ) : page === "vacation" ? (
+              <Vacation {...pageProps} onBack={() => openPage(null)} />
+            ) : mode === "week" ? (
+              <Schedule {...pageProps} onMode={setMode} onPage={openPage} />
+            ) : (
+              <ScheduleMonth {...pageProps} onMode={setMode} onPage={openPage} />
+            )
           )}
           {view === "people" && !viewer && <People user={user} />}
           {view === "issues" && <Issues resource={issues} user={user} />}

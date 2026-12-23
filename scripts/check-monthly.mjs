@@ -44,8 +44,8 @@ try {
   assert.match(admin, /<span>2026년 10월<\/span><strong>박다<\/strong>/);
   // 관리자 조작은 관리 메뉴 안에. 이미 뽑은 달은 "다시 추첨하기"
   assert.match(admin, /admin-menu[\s\S]*type="number"[^>]*value="2"[\s\S]*다시 추첨하기[\s\S]*담당 직접 정하기/);
-  const worker = render("worker");
-  assert.doesNotMatch(worker, /admin-menu|추첨하기<\/button>|담당 직접 정하기|type="number"/);
+  const viewer = render("viewer");
+  assert.doesNotMatch(viewer, /admin-menu|추첨하기<\/button>|담당 직접 정하기|type="number"/);
   const empty = render("admin", []);
   assert.match(empty, /기록이 없어요/);
   assert.match(empty, /clean-none">미추첨/);
